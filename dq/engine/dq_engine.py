@@ -260,6 +260,26 @@ class DQEngine(ABC):
         self._persist_outcomes(repository, metrics, dataframe)
         return metrics
 
+    def for_run(self, dqts: Optional[int]) -> "DQEngine":
+        """Prepare this engine for another run, under another key.
+
+        A run key is given to an engine when it is built, and it stamps its
+        artifacts with it. A streaming callback keeps one engine for every
+        batch of a stream (SPEC-022) and calls this before each, so that
+        what the engine built once -- its vendor's context, its checks --
+        serves them all, and each batch's artifacts are kept under its own
+        key. What an engine holds for one frame it writes again on the
+        next, in ``_execute``.
+
+        Args:
+            dqts: The coming run's key, in milliseconds.
+
+        Returns:
+            The engine itself.
+        """
+        self._dqts = dqts
+        return self
+
     def _rows_asked_for(self) -> Optional[RowsRequest]:
         """Return what the rule asks of its rows, or ``None`` where it asks for nothing.
 

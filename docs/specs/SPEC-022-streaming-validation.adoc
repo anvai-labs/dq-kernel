@@ -2,11 +2,11 @@
 :toc:
 :sectlinks.
 
-Status: Accepted — amended 2026-11-28 with what was measured before anything was built +
+Status: In Progress — built on 2026-11-28, every gate with the test that measures it; Verified waits on the run +
 Date: 2026-11-24 +
 Driven by: ADR-001, ADR-014 +
 Milestone: M4 +
-Depends on: SPEC-012, SPEC-015 +
+Depends on: SPEC-011, SPEC-012, SPEC-015 +
 
 == Purpose
 
@@ -45,6 +45,12 @@ batch and a clear answer to what happens when a batch fails.
 * The callback is a function of configuration and the shared run core; it
   duplicates none of the batch path. What a pack answers for a frame is the
   same through `DQFramework.run()` and through the callback.
+* The callback can be called. The JVM calls a `foreachBatch` callback back
+  on a thread of its own, through the session's callback server at the port
+  it was told of. When the callback is made, the JVM is told where Python
+  listens, whoever started that server: pydeequ starts one for every
+  assertion and never tells the JVM, after which PySpark starts none of its
+  own and every such callback is refused.
 * Aggregate checks are evaluated per micro-batch and documented as such.
 * A batch with no rows is not judged: nothing runs and nothing is recorded.
   It is not data, and a record saying "passed" about no data would be a
@@ -117,16 +123,44 @@ files are in, or `recursiveFileLookup=true`.
   the callback.
 * G7 — What the callback needs of the pack is judged when the callback is
   made, not at the first batch.
+* G8 — The callback is reached whatever the session ran before it: in a
+  session the JVM is not told of, a stream's callback is refused, and one
+  made by `per_batch` runs its batches.
 
 == Progress
 
-* [ ] G1 — not started
-* [ ] G2 — not started
-* [ ] G3 — not started
-* [ ] G4 — not started
-* [ ] G5 — not started
-* [ ] G6 — not started
-* [ ] G7 — not started
+* [x] G1 — evidence: `dq/tests/test_streaming.py::test_each_batch_that_carries_rows_is_one_run_under_its_own_key`,
+  `::test_the_run_keys_are_strictly_increasing_even_in_one_millisecond`,
+  `dq/tests/test_streaming_spark.py::test_each_batch_is_one_run_with_its_own_key_and_its_batch_number`
+  (on a real stream of three dropped files, into a durable sink: three runs
+  in `dq.runs`, keys of their own, each record naming its batch)
+* [x] G2 — evidence: `dq/tests/test_streaming.py::test_under_the_log_policy_a_failed_batch_is_said_and_the_stream_goes_on`,
+  `::test_under_the_raise_policy_the_stream_stops_after_the_batch_s_evidence`,
+  `dq/tests/test_streaming_spark.py::test_under_the_raise_policy_the_stream_stops_after_the_failing_batch_s_evidence`
+  (on the stream: the query fails on the failing batch, and its evidence is
+  in the sink)
+* [x] G3 — evidence: `dq/tests/test_streaming.py::test_an_engine_is_built_once_and_serves_every_batch`,
+  `dq/tests/test_streaming_spark.py::test_each_batch_is_one_run_with_its_own_key_and_its_batch_number`
+  (a counting loader: one engine for the stream, restamped per batch)
+* [x] G4 — evidence: `dq/tests/test_streaming.py::test_nothing_of_a_batch_stays_alive_once_its_callback_has_returned`,
+  `dq/tests/test_streaming_spark.py::test_each_batch_is_one_run_with_its_own_key_and_its_batch_number`
+  (weak references to each batch's frame and to each outcome are dead once
+  the callback has returned)
+* [x] G5 — evidence: `dq/tests/test_streaming.py::test_a_batch_with_no_rows_is_not_judged`,
+  `::test_a_batch_that_could_not_be_judged_stops_the_stream_whatever_the_policy`,
+  `dq/tests/test_streaming_spark.py::test_a_batch_with_no_rows_is_not_judged`,
+  `::test_the_rate_source_s_first_empty_batch_leaves_no_run`,
+  `::test_a_batch_that_could_not_be_judged_stops_the_stream`
+* [x] G6 — evidence: `dq/tests/test_streaming_spark.py::test_the_same_pack_answers_the_same_through_the_framework_and_the_callback`,
+  `::test_the_overview_s_snippet_runs_as_written`
+* [x] G7 — evidence: `dq/tests/test_streaming.py::test_what_the_callback_needs_of_the_pack_is_judged_when_the_callback_is_made`,
+  `::test_an_engine_that_cannot_be_loaded_is_refused_when_the_callback_is_made`,
+  `::test_a_notifier_that_cannot_be_built_is_refused_when_the_callback_is_made`,
+  `::test_a_batch_s_result_must_go_somewhere`
+* [x] G8 — evidence: `dq/tests/test_streaming.py::test_the_jvm_is_told_where_python_listens_when_the_callback_is_made`,
+  `dq/tests/test_streaming_spark.py::test_a_stream_is_reached_after_another_library_started_the_callback_server`
+  (the session's JVM pointed at its default, where nothing listens: a plain
+  stream is refused, and one made by `per_batch` runs three batches)
 
 [NOTE]
 ====
@@ -176,4 +210,48 @@ Spark 3.5.9.
   its schema.
 ====
 
-Links: ADR-001; ADR-006; ADR-013; ADR-014; ADR-015; SPEC-012; SPEC-015; SPEC-020; SPEC-021.
+[NOTE]
+====
+Amended 2026-11-28, while building.
+
+* *A batch's result must go somewhere.* A batch run returns its outcomes
+  to whoever called it; a stream has no one. Without a sink the first
+  callback judged each batch and kept nothing. It is refused now, when the
+  callback is made: keep the evidence with a repository or a sink, or be
+  told of it with an observer or a notifier.
+* *The gate's words are "blocking" and "advisory".* The first message said
+  "warned" for what the gate calls advisory -- a failure the policy reports
+  without stopping anything. Under `any` a failed warning blocks like any
+  other failure, and there is nothing to warn of. The message says what
+  the gate says.
+* *The default loader was called with a rule where it takes a name.* Every
+  test stood in for the loader, so none saw it; the overview's snippet,
+  run as written by a test, did. It goes through the registry now, as a
+  batch run's does.
+* *A stream waits for no one, and neither does a test.* Each real-stream
+  test drops its files one at a time, bounds every wait, and stops its own
+  query; a rate source's empty first batches can be two.
+* *The JVM calls the callback back, and needs telling where Python
+  listens.* The real-stream tests passed alone, five runs on each lane, and
+  failed at the end of the full suite on both. Every test file that ran
+  before them and broke them uses Deequ, and no other does: pydeequ starts
+  PySpark's callback server itself, for every assertion, and never tells
+  the JVM; PySpark, finding a server running, starts none; and the JVM's
+  first call back, on a thread of its own, is refused with `Error while
+  obtaining a new communication channel`. `per_batch` makes the session
+  whole when the callback is made
+  (`dq.spark_callbacks.ensure_the_jvm_can_call_python`; what that start
+  else costs a job, and how the kernel's own engines no longer leave such
+  a session behind, are written in SPEC-011). Two probes into it measured
+  nothing, having pointed a stream at a directory holding a writer's
+  output -- the trap two notes above.
+* *What the stream said is read from its own logger.* Making the callback
+  asks the JVM two things, which py4j reports at `DEBUG`; and one test in
+  the suite (`dq-profile --verbose`) leaves the root logger at `DEBUG` for
+  every test after it. The two tests that count what the log policy said
+  counted every record captured, and failed at the end of the full suite
+  on both lanes. They read the logger `dq.streaming`'s now; the leak is
+  noted for a fix of its own.
+====
+
+Links: ADR-001; ADR-006; ADR-013; ADR-014; ADR-015; SPEC-011; SPEC-012; SPEC-015; SPEC-020; SPEC-021.

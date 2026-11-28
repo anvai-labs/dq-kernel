@@ -6,7 +6,7 @@ Status: Maintained by contract test (U7/TD-PROD-5) +
 Date: 2026-09-21
 
 This catalog maps every fail-closed boundary to its cause and remediation.
-The framework raises 326 raise sites across the modules below; the contract
+The framework raises 330 raise sites across the modules below; the contract
 test `dq/tests/test_error_catalog.py` keeps module coverage and exception
 types in sync with the code. Spec: SPEC-004.
 
@@ -810,4 +810,26 @@ given a frame.
   (`dq-engines` lists them) or remove the block: outputs are never
   silently ignored. The frames are written by `dq.data_sinks`, whose
   failures are the writer's own and fail the run.
+
+== dq/streaming.py
+
+The streaming runner: the callback a stream hands to `foreachBatch` (SPEC-022).
+
+*Content:* 3 `ConfigurationError` + 1 `ValidationError` sites.
+
+* Cause (`ConfigurationError`): the callback was made with no name for the
+  stream or no job id, an unknown `on_failure`, a pack that cannot run on a
+  batch (no rules, a gate policy that is not one, a policy named where
+  nothing keeps a history, an engine or a notifier that cannot be loaded),
+  or a pack whose result would go nowhere -- no sink and nobody told of it.
+  Each is refused when the callback is made, before the query starts.
+* Fix: name the stream and the job; give `on_failure` as `log` or `raise`;
+  keep each batch's evidence with `dqframework.repository` or a sink, or be
+  told of it with an observer or a notifier.
+* Cause (`ValidationError`): a batch's gate failed under
+  `on_failure = "raise"`. Raised after the batch's evidence is committed,
+  it stops the stream. Under `log` the same batch is logged and the stream
+  goes on.
+* Fix: the message names the stream, the batch and the run, and the checks
+  that block: fix the data, or the rule, or choose `log`.
 
