@@ -83,6 +83,7 @@ Examples:
         from dq.dq_framework import DQFramework
         from dq.engine.registry import engines_that_cannot_run
         from dq.report import build_report, sha256_file_reference, write_report
+        from dq.sinks import sink_from_config
         from dq.utils.config_utils import load_config
         from dq.validate import is_local_config_reference, validate_config
 
@@ -95,13 +96,16 @@ Examples:
             # What its engines need is judged here too: a library that is
             # not installed is said so once, with the extras that install
             # it, and starting Spark is not spent on finding out.
-            unmet = engines_that_cannot_run(
-                parse_rule_pack(load_config(args.config)).engines
-            )
+            config = load_config(args.config)
+            pack = parse_rule_pack(config)
+            unmet = engines_that_cannot_run(pack.engines)
             if unmet:
                 for refusal in unmet:
                     logger.error(refusal)
                 return EXIT_CONFIGURATION
+            # And its policies (SPEC-020): one that is misconfigured, or one
+            # named where the repository keeps no history to judge it by.
+            pack.judged_by(sink_from_config(config.get("dqframework.repository", {})))
 
         try:
             from pyspark.sql import SparkSession

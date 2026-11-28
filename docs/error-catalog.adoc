@@ -6,7 +6,7 @@ Status: Maintained by contract test (U7/TD-PROD-5) +
 Date: 2026-09-21
 
 This catalog maps every fail-closed boundary to its cause and remediation.
-The framework raises 308 raise sites across the modules below; the contract
+The framework raises 320 raise sites across the modules below; the contract
 test `dq/tests/test_error_catalog.py` keeps module coverage and exception
 types in sync with the code. Spec: SPEC-004.
 
@@ -64,16 +64,20 @@ the evidence store refused an unsafe write; `HarvestError` is a
 
 == dq/sinks.py
 
-*Content:* 6 `ConfigurationError` + 1 `RepositoryError` sites.
+*Content:* 6 `ConfigurationError` + 4 `RepositoryError` sites.
 
 * Cause: repository configuration missing dataset/format/targets, malformed
-  table names, or a duplicate idempotent write.
+  table names, or a duplicate idempotent write. Or a run's record
+  (`RepositoryError`): the run core asked a sink that keeps none to keep
+  one, or the in-memory sink was asked twice under one run's key.
 * Fix: provide dataset, whitelisted format, and at least one target; a
-  duplicate key means the caller is reusing an execution key.
+  duplicate key means the caller is reusing an execution key. For a run's
+  record (SPEC-020), configure the durable SQL sink (`type = postgres`):
+  the file and catalog sink holds engine artifacts only.
 
 == dq/sqlalchemy_sink.py
 
-*Content:* 6 `ConfigurationError` + 4 `RepositoryError` sites.
+*Content:* 6 `ConfigurationError` + 7 `RepositoryError` sites.
 
 * Cause: the durable sink was given something other than a SQLAlchemy
   `Engine` or `Connection` -- a DB-API connect callable, as before SPEC-007;
@@ -86,7 +90,10 @@ the evidence store refused an unsafe write; `HarvestError` is a
   `postgresql+psycopg://`), export the location variable (default
   `DQ_POSTGRES_DSN`), set `dataset`, configure `retention_days`, and apply
   `ddl_statements()` before querying evidence. A failure while writing
-  surfaces as the database driver's own exception.
+  surfaces as the database driver's own exception. A run's record is kept
+  inside its run scope only (`keep` outside one), the number of earlier
+  runs to read is not a positive integer, or reading them failed; each is
+  a `RepositoryError` naming what was asked.
 
 == dq/spark_adapter.py
 
@@ -483,13 +490,17 @@ Gate policy resolution: which failed checks block a pipeline (ADR-013).
 Typed rule-pack snapshot: the whole pack is validated before any engine
 runs (SPEC-010).
 
-*Content:* 1 `ConfigurationError` site.
+*Content:* 2 `ConfigurationError` sites.
 
 * Cause: `dqframework.dqrules` is missing, empty, or not a list; a rule is
   not a mapping, lacks an `engine`, or its `engine` or `name` is blank; or a
-  rule's `dataframes` is not a non-empty list of non-empty names.
+  rule's `dataframes` is not a non-empty list of non-empty names. Or the
+  pack names a policy (SPEC-020) where the repository gives no history: no
+  repository is configured, or the one configured keeps no run's record.
 * Fix: correct the key the message names -- it always gives the rule index
-  (`Rule 0`, `Rule 1`, ...) and the offending key.
+  (`Rule 0`, `Rule 1`, ...) and the offending key. For a policy, configure
+  the durable SQL sink (`repository { type = postgres }`), which keeps what
+  each run decided.
 
 == dq/utils/config_utils.py
 
@@ -722,3 +733,45 @@ The `dq-profile` and `dq-suggest` commands.
   1 for a failure that is no stated refusal. `dq-suggest` also exits 1 when
   the draft it wrote does not validate -- a defect of the command, not of
   the profile.
+
+== dq/history.py
+
+The history a policy reads: what the runs before it left in a sink's record
+(SPEC-020).
+
+*Content:* 1 `ConfigurationError` site.
+
+* Cause: a history was asked of a sink that keeps no run's record.
+* Fix: read the history from the durable SQL sink or the in-memory sink
+  (`history_for(sink)` says which they are); the file and catalog sink
+  holds engine artifacts only.
+
+== dq/policy/base.py
+
+The policy port, and how a run's policies are judged (SPEC-020).
+
+*Content:* 4 `ConfigurationError` sites.
+
+* Cause: a rule pack names a policy and no history can be read; a policy
+  names a check the run has no outcome for, or a path where its outcome
+  carries no number; or an outcome's label is one the run already reports
+  under.
+* Fix: configure a repository that keeps a run's record (`type = postgres`);
+  name a check the run reports and a path into its `details` that holds a
+  number (`observed.numerator` for a portable `hasSize` check); give the
+  policy a `name` of its own. A policy that cannot *judge* is never one of
+  these: it passes and says so in `details.skipped`.
+
+== dq/policy/config.py
+
+`dqframework.policies`, read and judged (SPEC-020). `dq-validate` reports
+every problem of every entry; a run refuses the first.
+
+*Content:* 1 `ConfigurationError` site.
+
+* Cause: an entry names no known policy, leaves out a setting its policy
+  requires (`max_age`, `check`, `metric`, or a bound for `volume_change`),
+  takes a setting the policy does not, gives a threshold or a count that is
+  not one, or two entries report under one label.
+* Fix: the message names the entry (`Policy 0`, `Policy 1`, ...) and the
+  key; the guide's table says what each policy takes.

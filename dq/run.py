@@ -16,6 +16,12 @@ whether it can run here, and refuses the run when one cannot: what is
 installed is judged, nothing is imported for the answer, and the refusal
 says what is missing and which extras install it.
 
+After the rules and before the gate, a pack's policies are judged (SPEC-020,
+:mod:`dq.policy`) by what the rules found and by the runs before, and what
+they return is ordinary evidence. Once the gate is decided, the run leaves
+its record where the sink keeps one -- its outcomes and the decision -- for
+the run after it to read.
+
 A runner binds compute. It supplies two things: how to load an engine for a
 rule, and how to resolve a dataset's logical name to a frame. Everything else
 -- the sink, the observer, the notifier, the policy, the job id, the
@@ -49,7 +55,10 @@ from dq.config import RuleRef
 from dq.engine.registry import engines_that_cannot_run
 from dq.exceptions import EngineNotFoundError, ValidationError
 from dq.gate import GateDecision, evaluate_gate
+from dq.history import HistoryStore
 from dq.notifier import GateEvent, GateNotifier
+from dq.policy import Policy, evaluate_policies
+from dq.sinks import GATE_RECORD, OUTCOMES_RECORD
 from dq.observability import (
     RunFinished,
     RunObserver,
@@ -97,8 +106,10 @@ def run_rules(
     report: Optional[str] = None,
     max_outcomes: int = MAX_OUTCOMES,
     max_bytes: int = MAX_BATCH_BYTES,
+    policies: Sequence[Policy] = (),
+    history: Optional[HistoryStore] = None,
 ) -> RunResult:
-    """Apply every rule and decide the gate: one run.
+    """Apply every rule, judge the pack's policies and decide the gate: one run.
 
     Args:
         rules: A validated rule pack's rules, in order.
@@ -109,12 +120,18 @@ def run_rules(
         job_id: What identifies the job that ran, on every outcome.
         dataset_name: The name the run's evidence belongs to.
         policy: The gate policy (``dq.gate.POLICIES``).
+        policies: The pack's policies (SPEC-020), judged after the rules and
+            before the gate by what the rules found and by ``history``.
+        history: The runs before this one, as a sink that keeps a run's
+            record gives them; required where a policy is named.
         observer: Told what the run did (SPEC-014); never alters it.
         notifier_factory: Builds the notifier when there is something to
             announce; called after the run scope has exited, so a notifier
             that cannot be built costs no run.
         clock: Reads a monotonic clock in seconds, for durations.
-        sink: Where engines persist; ``None`` persists nothing.
+        sink: Where engines persist; ``None`` persists nothing. One that
+            keeps a run's record also keeps what this run decided, once the
+            gate is decided, inside the run's own scope.
         report: Reference to the run's ``dq-report/v1`` document, if one is
             written; carried on the gate event.
         max_outcomes: The most outcomes a run may produce before it is
@@ -130,6 +147,9 @@ def run_rules(
         EngineNotFoundError: Before the first rule runs, when an engine the
             pack names cannot run here. It says what is not installed and
             the extras that install it, for every such engine at once.
+        ConfigurationError: Where a policy is named and no history can be
+            read, or where what a policy was promised -- a check, a number
+            in it, a label of its own -- is not there.
         Exception: Whatever a rule, the sink, or the gate policy raised. The
             run is still announced as finished, with the error, before the
             exception propagates.
@@ -138,6 +158,25 @@ def run_rules(
     cumulative_bytes = 0
     applications = sum(len(rule.dataframes) for rule in rules)
     made = 0
+    #: Where the run leaves what it decided, for the run after it; ``None``
+    #: where the sink keeps no record.
+    # Asked, not assumed: a sink written before records existed is still a
+    # sink, and keeps none.
+    keeps = getattr(sink, "keeps_a_run_record", None)
+    records = sink if keeps is not None and keeps() else None
+
+    def kept(outcome: CheckOutcome) -> None:
+        """Stamp an outcome with the run and keep it, within the run's bounds."""
+        nonlocal cumulative_bytes
+        metric = outcome.to_legacy()
+        metric["ts"] = run_key
+        metric["jobid"] = job_id
+        cumulative_bytes += CheckOutcome.from_legacy(metric).serialized_size
+        if len(cumulative_metrics) >= max_outcomes or cumulative_bytes > max_bytes:
+            raise ValidationError("Execution outcomes exceed summary limits")
+        if not outcome.success:
+            logger.warning("Check failed: %s", metric.get("check", "unnamed"))
+        cumulative_metrics.append(metric)
 
     def observed(notification: str, event) -> None:
         """Tell the observer. Observation never alters the run."""
@@ -191,24 +230,7 @@ def run_rules(
                         summary_metrics = engine.apply(dataframe, repository=sink)
                         produced = len(cumulative_metrics)
                         for outcome in normalize_outcomes(summary_metrics):
-                            metric = outcome.to_legacy()
-                            metric["ts"] = run_key
-                            metric["jobid"] = job_id
-                            enriched = CheckOutcome.from_legacy(metric)
-                            cumulative_bytes += enriched.serialized_size
-                            if (
-                                len(cumulative_metrics) >= max_outcomes
-                                or cumulative_bytes > max_bytes
-                            ):
-                                raise ValidationError(
-                                    "Execution outcomes exceed summary limits"
-                                )
-                            if not outcome.success:
-                                logger.warning(
-                                    "Check failed: %s",
-                                    metric.get("check", "unnamed"),
-                                )
-                            cumulative_metrics.append(metric)
+                            kept(outcome)
                     except BaseException as error:
                         # Anything at all, an interrupt included: the rule
                         # ended, and that is what the observer is told.
@@ -243,7 +265,19 @@ def run_rules(
                             ),
                         ),
                     )
-        decision = evaluate_gate(cumulative_metrics, policy)
+            # Policies are judged by what the rules found and by the runs
+            # before; what they return is ordinary evidence, in the gate
+            # like any check.
+            for outcome in evaluate_policies(
+                policies, cumulative_metrics, run_key=run_key, history=history
+            ):
+                kept(CheckOutcome.from_legacy(dict(outcome)))
+            decision = evaluate_gate(cumulative_metrics, policy)
+            # The record joins the run: it commits with it, and a run that
+            # raises after this leaves nothing.
+            if records is not None:
+                records.keep(OUTCOMES_RECORD, cumulative_metrics, run_key)
+                records.keep(GATE_RECORD, [decision.to_dict()], run_key)
     except BaseException as error:
         # The run ended, badly. It is still announced as ended, with the
         # error: a run that died is the one most in need of explaining.

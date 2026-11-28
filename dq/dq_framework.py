@@ -235,6 +235,9 @@ class DQFramework:
         # The observer too: a configuration it cannot read is the same kind
         # of error, and must cost no engine work either.
         observer = self._observer_for_run()
+        # And the policies (SPEC-020): one that is misconfigured, or that is
+        # named where the repository keeps no history, is refused here.
+        policies, history = pack.judged_by(sink)
 
         result = run_rules(
             pack.rules,
@@ -253,6 +256,8 @@ class DQFramework:
             report=self._report_reference,
             max_outcomes=MAX_OUTCOMES,
             max_bytes=MAX_BATCH_BYTES,
+            policies=policies,
+            history=history,
         )
         self.last_gate_decision = result.decision
         return result.outcomes

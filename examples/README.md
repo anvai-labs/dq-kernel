@@ -16,6 +16,8 @@ This directory contains example configurations and scripts demonstrating how to 
 - `portable_rule.conf` - A portable plan through the `portable` engine on Spark (ADR-010): a completeness check and a size check, each run through `DQFramework`
 - `arrow_rule.conf` - The same rules with no Spark at all (SPEC-015): one rule per semantic version, each naming `adapter = "arrow"`, for the `dq-run` command
 - `observability.conf` - Observing a run (SPEC-014): observers configured like notifiers. With nothing configured a run is logged, one line per notification; `DQ_LOG_FORMAT=json` writes JSON, and `otel` opens OpenTelemetry spans (needs the `otel` extra)
+- `durable_evidence.conf` - Evidence kept in a SQL database (ADR-006, SPEC-007): the durable sink under `repository`, with the database location read from the environment
+- `history_policies.conf` - History and trend policies (SPEC-020): `freshness`, `volume_change`, `new_failure` and `outlier`, judged by what each run left in the durable sink. The first run has no history and passes; the second is judged by the first
 - `overlays/` - Per-environment overlays: `prod.conf` includes `base.conf` and overrides keys; environment values arrive through `${?VAR}`
 - `unity_catalog.conf` - Configuration using Databricks Unity Catalog
 - `glue_catalog.conf` - Configuration using AWS Glue Data Catalog

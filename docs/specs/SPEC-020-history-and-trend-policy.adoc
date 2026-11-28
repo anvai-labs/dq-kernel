@@ -2,7 +2,7 @@
 :toc:
 :sectlinks.
 
-Status: Accepted — amended 2026-11-28 with what was measured before anything was built +
+Status: In Progress — built on 2026-11-28, every gate with the test that measures it; Verified waits on the run +
 Date: 2026-11-24 +
 Driven by: ADR-007 (a policy pack consumes evidence; no ML in the kernel), ADR-006 +
 Milestone: M4 +
@@ -166,13 +166,31 @@ dqframework {
 
 == Progress
 
-* [ ] G1 — not started
-* [ ] G2 — not started
-* [ ] G3 — not started
-* [ ] G4 — not started
-* [ ] G5 — not started
-* [ ] G6 — not started
-* [ ] G7 — not started
+* [x] G1 — evidence: `dq/tests/test_policy.py::test_a_fresh_dataset_passes_and_a_stale_one_fails`,
+  `::test_volume_change_names_what_changed_and_by_how_much`,
+  `::test_a_first_failure_is_reported_and_a_repeated_one_is_not`
+  (each over prepared histories, with the outcomes' `details` read in full)
+* [x] G2 — evidence: `dq/tests/test_history.py::test_what_a_run_decides_is_read_by_the_run_after_it`,
+  `::test_a_policy_outcome_is_ordinary_evidence_with_an_origin_and_a_level`,
+  `::test_the_durable_sink_gives_the_history_a_policy_reads`
+  (the in-memory sink and, through SQLite, the durable sink's own statements)
+* [x] G3 — evidence: `dq/tests/test_policy.py::test_each_detector_flags_a_series_with_a_known_outlier`,
+  `::test_each_detector_passes_a_value_inside_the_series`,
+  `::test_a_flat_series_is_not_judged_by_a_score`
+* [x] G4 — evidence: `dq/tests/test_policy.py::test_an_empty_history_yields_a_skipped_outcome_and_never_a_failure`,
+  `::test_nothing_any_policy_skips_can_fail`
+* [x] G5 — evidence: `dq/tests/test_history.py::test_the_policy_pack_and_the_history_import_with_every_extra_blocked`
+* [x] G6 — evidence: `dq/tests/test_history.py::test_a_run_keeps_its_outcomes_and_its_gate_decision_where_the_sink_keeps_a_record`,
+  `::test_a_run_that_raised_leaves_no_record`,
+  `::test_the_durable_sink_rolls_a_run_s_record_back_with_the_run`,
+  `::test_the_example_s_policies_judge_a_real_engine_s_runs`
+  (the last on Spark: the checked-in example, run twice through the framework
+  with the portable engine into the durable sink)
+* [x] G7 — evidence: `dq/tests/test_policy.py::test_what_a_policy_entry_gets_wrong_is_named`,
+  `::test_dq_validate_reports_a_bad_policy_in_a_stage_of_its_own`,
+  `::test_a_number_the_run_does_not_carry_refuses_the_run`,
+  `dq/tests/test_history.py::test_the_framework_refuses_before_an_engine_is_loaded`,
+  `::test_a_run_over_files_is_refused_before_a_dataset_is_read`
 
 [NOTE]
 ====
@@ -214,6 +232,26 @@ Amended 2026-11-28, before anything was built, with what was measured.
   amendment's wording, "row count against the previous run", assumed a
   count every run carries. None does: a run has a row count only where a
   check measured it.
+
+Amended 2026-11-28, while building.
+
+* An unquoted age never reaches a policy as text. pyhocon makes `24h` a
+  duration first: a `timedelta` where its date library is absent, and a
+  `dateutil` `relativedelta` where pyspark brought one -- which is every
+  Spark deployment. Both are read; a month or a year, which have no one
+  length, are not ages.
+* Running the example found a defect in one already checked in.
+  `examples/durable_evidence.conf` validated and could not run: its size
+  check was written `min = 1`, which the portable engine refuses ("requires
+  a single-comparison lambda assertion"), and `dq-validate` does not
+  translate a portable plan. Both examples are written as the engine reads
+  them now. That `dq-validate` accepts a plan the engine refuses is a gap
+  of its own, left for its own change: an example is run here, not only
+  validated.
+* A run's record is kept once under a run's key. Two runs in one
+  millisecond -- two calls in one test, or a retry under one key -- keep the
+  first: the durable sink ignores the second, as it does every repeated
+  write (ADR-006), and the in-memory sink says so.
 ====
 
 Links: ADR-007; ADR-006; SPEC-007; SPEC-012; SPEC-013.

@@ -58,6 +58,15 @@
           "description": "Run observers (SPEC-014): what a run tells about itself. Default: logging.",
           "items": { "$ref": "#/$defs/observer" }
         },
+        "policies": {
+          "type": "array",
+          "description": "History and trend policies (SPEC-020): judged after the rules and before the gate, against the runs before. Every setting is validated by dq-validate.",
+          "items": {
+            "type": "object",
+            "required": ["policy"],
+            "properties": { "policy": { "type": "string" } }
+          }
+        },
         "repository": {
           "type": "object",
           "description": "Where engines persist metric and verification artifacts."

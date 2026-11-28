@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **History and trend policies** (SPEC-020, ADR-007). One run cannot say whether
+  the data is fresh, whether a count moved, or whether a check is failing for
+  the first time; a policy answers from the runs before. A run now keeps a
+  record where its repository can hold one -- its outcomes in the kernel's one
+  shape whatever the engine, and the gate's decision, written inside the run's
+  own transaction -- in the durable SQL sink and the in-memory sink. Four
+  policies under `dqframework.policies`: `freshness`, `volume_change`,
+  `new_failure` and `outlier`, with three detectors (`z_score`,
+  `robust_z_score`, `rolling_range`). They are judged after the rules and before
+  the gate, so what they return is ordinary evidence. A number is read from a
+  named check and path, never assumed; what cannot be judged passes and says so
+  in `details.skipped`; what cannot be read refuses the run, and `dq-validate`
+  reports every problem of the configuration. See
+  `examples/history_policies.conf`
 - **Spec lifecycle and progress tracker** (SPEC-008):
   `docs/roadmap.adoc` is the one place that says what is planned, in
   flight, and done. Spec format v2 adds a `Milestone`, optional

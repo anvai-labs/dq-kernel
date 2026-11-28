@@ -532,6 +532,75 @@ same. `arrow = false` turns it off. How a frame is read is known in one place,
 
 Install with `pip install dq-kernel[sqlalchemy]`, adding `[arrow]` for the Arrow path.
 
+[[history-and-trend-policies]]
+=== History and trend policies
+
+One run cannot say whether the data is fresh, whether a count moved, or whether a check is failing
+for the first time. A policy answers those from what the runs before left behind (SPEC-020). It
+reads evidence and produces evidence, and changes no rule and no kernel plan (ADR-007).
+
+A run keeps a *record* where its repository can hold one: its outcomes, in the kernel's one shape
+whatever the engine, and the gate's decision. The durable SQL sink and the in-memory sink keep
+one; the file and catalog sink does not. The record is written once the gate is decided, inside
+the run's own transaction, so a run that raised leaves none. A run never reads itself: history is
+the runs before it.
+
+Policies are listed under `dqframework.policies` and judged after the rules and before the gate,
+so what they return is ordinary evidence: in the report, in the sink and in the gate like any
+other check. `examples/history_policies.conf` is a complete pack:
+
+[source,hocon]
+----
+dqframework {
+  repository { type = "postgres", dataset = orders }
+  gate { fail_on = "error" }
+  policies = [
+    { policy = freshness, max_age = 24h }
+    { policy = volume_change, check = orders_present, metric = "observed.numerator", max_ratio = 0.5 }
+    { policy = new_failure, runs = 5 }
+    { policy = outlier, check = orders_present, metric = "observed.numerator", detector = robust_z_score }
+  ]
+}
+----
+
+[cols="1,4",options="header"]
+|===
+|Policy |What it judges
+
+|`freshness`
+|Time since the latest earlier run whose gate passed, against `max_age` (`24h`, `90m`, `7d`).
+
+|`volume_change`
+|The number `check` carries at `metric`, against the run before: `abs(value - previous) <= max_delta`,
+or `abs(value - previous) / abs(previous) <= max_ratio`.
+
+|`new_failure`
+|Each check that failed in this run and in none of the `runs` earlier runs that carried it.
+
+|`outlier`
+|The number `check` carries at `metric`, against the `window` numbers before it, by a
+`detector`: `z_score`, `robust_z_score` (eight earlier values each) or `rolling_range` (two).
+|===
+
+Three things to know:
+
+* *A number is read, never assumed.* A policy that judges one names the check and the path to
+the number in its `details`. The portable engine writes what it measured: the row count is
+`observed.numerator` of a `hasSize` check. Deequ states its value in prose, so its checks can be
+judged by `freshness` and `new_failure` only.
+* *What cannot be judged is said, not guessed.* With no earlier run to read, a policy passes and
+says why in `details.skipped` (`no baseline`, `not enough history`, `no spread`, `previous value
+is zero`). What cannot be *read* -- a check the run has no outcome for, a path with no number in
+it -- refuses the run.
+* *A failed policy gates like any failed check.* At `warn`, under the default gate policy, it
+blocks; the example names `fail_on = "error"`.
+
+`dq-validate` reports every problem of every entry, each naming its entry. A pack that names a
+policy needs a repository that keeps a record: `dq-kernel` refuses one before it starts Spark,
+and `dq-run`, which keeps none, refuses one before a dataset is read. An entry may take a
+`name` and a `level`; `freshness` is labelled `freshness`, and a policy that judges one check is
+labelled `<policy>:<check>`.
+
 [[observing-a-run]]
 == Observing a run
 
