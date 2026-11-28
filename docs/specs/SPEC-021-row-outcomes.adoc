@@ -2,7 +2,7 @@
 :toc:
 :sectlinks.
 
-Status: In Progress — built on 2026-11-28, every gate with the test that measures it; Verified waits on the run +
+Status: Verified — CI run 46163134525 green on PR #83: 3112 passed on Python 3.13 (96.80% line, 95.55% branch) and 3133 on 3.12, 265 changed lines at 100% +
 Date: 2026-11-24 +
 Driven by: ADR-011 role D, ADR-015 +
 Milestone: M4 +
