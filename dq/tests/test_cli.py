@@ -19,6 +19,14 @@ A_PACK = """dqframework {
 }
 """
 
+#: A rule pack that names a policy (SPEC-020) and no repository to read a
+#: history from: valid for `dq-validate`, which judges the configuration.
+A_PACK_WITH_A_POLICY = """dqframework {
+  dqrules = [ { engine = portable, plan = {} } ]
+  policies = [ { policy = freshness, max_age = 24h } ]
+}
+"""
+
 #: What the loader says where an engine's libraries are not installed.
 UNMET = (
     "Engine 'deequ' cannot run here: 'pyspark' and 'pydeequ' are not installed. "
@@ -198,6 +206,23 @@ def test_cli_shows_the_traceback_when_asked(tmp_path, capsys, caplog, extra, ref
 
     assert exit_code == EXIT_CONFIGURATION
     assert "Traceback (most recent call last)" in capsys.readouterr().err
+
+
+def test_cli_says_before_starting_spark_that_a_policy_has_no_history(tmp_path, caplog):
+    """`dq-validate` passes the pack: its configuration is well formed. What
+    the run cannot do without -- a history to judge the policy by -- is said
+    here, where Spark has not been started for it."""
+    config = tmp_path / "rules.conf"
+    config.write_text(A_PACK_WITH_A_POLICY, encoding="utf-8")
+
+    with caplog.at_level(logging.ERROR):
+        exit_code, builder, framework = run_cli([str(config)])
+
+    assert exit_code == EXIT_CONFIGURATION
+    builder.master.assert_not_called()
+    framework.assert_not_called()
+    assert "the rule pack names the policies 'freshness'" in caplog.text
+    assert "configure a repository that keeps" in caplog.text
 
 
 def test_cli_defers_remote_config_loading_to_framework():

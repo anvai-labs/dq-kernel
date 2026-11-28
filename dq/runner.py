@@ -47,6 +47,7 @@ from dq.exceptions import ConfigurationError
 from dq.gate import EXIT_CONFIGURATION, EXIT_GATE_FAILED, GateDecision
 from dq.notifier import GateEvent, GateNotifier, notifier_from_config
 from dq.observability import RunObserver, observer_from_config
+from dq.policy import policy_problems
 from dq.report import (
     build_report,
     local_file_path,
@@ -54,7 +55,7 @@ from dq.report import (
     write_report,
 )
 from dq.run import run_rules
-from dq.utils.config_utils import load_config
+from dq.utils.config_utils import config_get, load_config
 from dq.utils.imports import require_extra
 
 logger = logging.getLogger(__name__)
@@ -205,6 +206,14 @@ def runnable(pack: RulePack, datasets: Any) -> dict:
         problems.append(
             "dqframework.repository configures a sink, and a run over files "
             "does not persist: its evidence is the report"
+        )
+    # A policy reads the runs before it: a run over files keeps no record.
+    problems.extend(policy_problems(pack.config))
+    if config_get(pack.config, "dqframework.policies", None):
+        problems.append(
+            "dqframework.policies names a policy, which reads the runs before "
+            "this one: a run over files keeps no record, so it has no history. "
+            "The dq-kernel command runs policies against the durable SQL sink"
         )
     used = set()
     for rule in pack.rules:

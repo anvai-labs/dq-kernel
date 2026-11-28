@@ -20,6 +20,8 @@ from typing import Any, List, Optional, Tuple
 
 from dq.exceptions import ConfigurationError
 from dq.gate import policy_from_config
+from dq.history import HistoryStore, history_for
+from dq.policy import NO_HISTORY, Policy, policies_from_config
 from dq.utils.config_utils import config_get
 
 #: The dataframe a rule validates when it names none.
@@ -67,6 +69,35 @@ class RulePack:
     def gate_policy(self) -> str:
         """The gate policy (``dqframework.gate.fail_on``)."""
         return policy_from_config(self.config)
+
+    @property
+    def policies(self) -> Tuple[Policy, ...]:
+        """The pack's policies (SPEC-020), validated; empty where it names none.
+
+        Raises:
+            ConfigurationError: The first problem in ``dqframework.policies``.
+        """
+        return policies_from_config(self.config)
+
+    def judged_by(self, sink) -> Tuple[Tuple[Policy, ...], Optional[HistoryStore]]:
+        """Return the pack's policies and the history ``sink`` can give.
+
+        To be asked before any work, so that a pack naming a policy where no
+        history can be read is refused then.
+
+        Args:
+            sink: The repository a run persists to, or ``None``.
+
+        Raises:
+            ConfigurationError: A policy is named and the repository gives
+                no history.
+        """
+        policies = self.policies
+        history = history_for(sink)
+        if policies and history is None:
+            names = ", ".join(f"'{policy.kind}'" for policy in policies)
+            raise ConfigurationError(NO_HISTORY.format(names=names))
+        return policies, history
 
     @property
     def notifiers(self):

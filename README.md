@@ -28,6 +28,10 @@ data already lives in, through SQLAlchemy (`adapter = "sql"`; DuckDB is the cert
 A schema already written for pandera validates a pandas or a Polars frame through the same
 engine contract, and its results reach the same gate: `pip install 'dq-kernel[pandera]'`.
 
+Runs are also judged by their history: with evidence kept in a SQL database, a policy reports
+stale data, a count that moved, a check failing for the first time, or a number that stands
+out of the series before it (`examples/history_policies.conf`).
+
 Start from the data instead of a blank rule pack: `dq-profile` summarizes a dataset, with Arrow or
 Spark, and `dq-suggest` turns the summary into a draft rule pack -- for the portable checks, Deequ,
 DQX or Great Expectations, in HOCON, YAML or JSON. Every rule in a draft is a warning under the gate

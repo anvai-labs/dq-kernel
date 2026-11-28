@@ -15,6 +15,7 @@ storage tuning belongs to deployment configuration.
 
 from __future__ import annotations
 
+import copy
 from abc import ABC, abstractmethod
 from contextlib import nullcontext
 from dataclasses import dataclass
@@ -25,6 +26,11 @@ from dq.identifiers import ColumnName, TableName
 from dq.utils.imports import require_extra
 
 _FILE_FORMATS = ("parquet", "csv", "json", "delta", "orc")
+
+#: What a run's record is kept as (SPEC-020): one row per outcome of the run,
+#: as the report holds it, and one row for the gate's decision.
+OUTCOMES_RECORD = "outcomes"
+GATE_RECORD = "gate"
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,6 +74,53 @@ class OutcomeSink(ABC):
         """
         return nullcontext()
 
+    def keeps_a_run_record(self) -> bool:
+        """Whether this sink keeps what a run decided: see :meth:`keep`.
+
+        The durable SQL sink and the in-memory sink do. A sink that keeps
+        engine artifacts only cannot give the run after this one a history,
+        so a rule pack that names a policy -- which reads the runs before
+        it -- is refused with it (SPEC-020).
+        """
+        return False
+
+    def keep(self, metric_type: str, rows, key: int) -> WriteResult:
+        """Keep what the run core itself produced, under a run's key.
+
+        Engines build frames and hand them to :meth:`save`. The run core has
+        plain rows -- a run's outcomes and the gate's decision -- and no
+        DataFrame library; a sink that keeps a run record takes them here,
+        as one artifact of the run's own scope.
+
+        Args:
+            metric_type: What the rows are: :data:`OUTCOMES_RECORD` or
+                :data:`GATE_RECORD`.
+            rows: Mappings that cross the outcome boundary as JSON.
+            key: The run's key.
+
+        Raises:
+            RepositoryError: This sink keeps no run record.
+        """
+        raise RepositoryError(
+            f"{type(self).__name__} keeps no run record: it holds engine "
+            "artifacts only, and a policy reads the runs before it"
+        )
+
+    def kept(self, metric_type: str, *, before: int, limit: int) -> list:
+        """Return rows kept under :meth:`keep`, newest run first.
+
+        Args:
+            metric_type: Which rows.
+            before: Only runs with a key smaller than this: a run never
+                reads itself.
+            limit: The most runs to read.
+
+        Returns:
+            ``(run_key, row)`` for each row, newest run first and in the
+            order kept; empty where the sink keeps none.
+        """
+        return []
+
 
 class InMemorySink(OutcomeSink):
     """Idempotent bounded sink for tests and caller-side characterization.
@@ -80,6 +133,7 @@ class InMemorySink(OutcomeSink):
 
     def __init__(self):
         self._writes = {}
+        self._kept = {}
 
     def save(self, df, metric_type: str, key: int) -> WriteResult:
         record = (metric_type, int(key))
@@ -89,6 +143,25 @@ class InMemorySink(OutcomeSink):
             )
         self._writes[record] = [row.asDict(recursive=True) for row in df.collect()]
         return WriteResult(metric_type, int(key), (f"memory:{metric_type}",))
+
+    def keeps_a_run_record(self) -> bool:
+        return True
+
+    def keep(self, metric_type: str, rows, key: int) -> WriteResult:
+        record = (metric_type, int(key))
+        if record in self._kept:
+            raise RepositoryError(
+                f"duplicate run record for {metric_type!r} with key {key}"
+            )
+        self._kept[record] = [copy.deepcopy(dict(row)) for row in rows]
+        return WriteResult(metric_type, int(key), (f"memory:{metric_type}",))
+
+    def kept(self, metric_type: str, *, before: int, limit: int) -> list:
+        keys = sorted(
+            (key for kind, key in self._kept if kind == metric_type and key < before),
+            reverse=True,
+        )[:limit]
+        return [(key, row) for key in keys for row in self._kept[(metric_type, key)]]
 
     def rows(self, metric_type: str, key: int) -> list:
         """Return the stored rows for one write."""

@@ -597,6 +597,67 @@ class SqlAlchemyOutcomeSink(OutcomeSink):
             ],
         )
 
+    def keeps_a_run_record(self) -> bool:
+        return True
+
+    def keep(self, metric_type: str, rows, key: int) -> WriteResult:
+        """See :meth:`dq.sinks.OutcomeSink.keep`: inside a run scope only."""
+        if self._active is None:
+            raise RepositoryError(
+                "a run's record is kept inside its run scope, where it commits "
+                "or rolls back with the run"
+            )
+        connection, run_key = self._active
+        self._insert(connection, metric_type, run_key, [dict(row) for row in rows])
+        return WriteResult(
+            metric_type,
+            run_key,
+            (
+                f"{self._bind.dialect.name}:{self._preparer.format_table(self._artifacts)}",
+            ),
+        )
+
+    def kept(self, metric_type: str, *, before: int, limit: int) -> list:
+        """See :meth:`dq.sinks.OutcomeSink.kept`.
+
+        Read on a connection of this sink's own, outside any run: what a run
+        reads is what earlier runs committed.
+        """
+        if type(limit) is not int or limit < 1:
+            raise RepositoryError(
+                "the number of runs to read must be a positive integer"
+            )
+        artifacts = self._artifacts
+        of_kind = (
+            artifacts.c.artifact_type == metric_type,
+            artifacts.c.run_key < int(before),
+            artifacts.c.namespace == str(self._namespace),
+            artifacts.c.dataset == self._dataset,
+        )
+        runs = (
+            select(artifacts.c.run_key)
+            .where(*of_kind)
+            .distinct()
+            .order_by(artifacts.c.run_key.desc())
+            .limit(limit)
+        )
+        statement = (
+            select(artifacts.c.run_key, artifacts.c.payload)
+            .where(*of_kind, artifacts.c.run_key.in_(runs))
+            .order_by(artifacts.c.run_key.desc(), artifacts.c.seq)
+        )
+        try:
+            with self._connection() as connection:
+                found = [
+                    (int(run_key), dict(payload))
+                    for run_key, payload in connection.execute(statement)
+                ]
+        except Exception as error:
+            raise RepositoryError(
+                f"reading the runs before {before} failed: {error}"
+            ) from error
+        return found
+
     @property
     def dataset(self) -> str:
         return self._dataset
