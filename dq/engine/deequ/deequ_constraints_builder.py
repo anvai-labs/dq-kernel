@@ -9,6 +9,7 @@ from pydeequ.suggestions import *
 from pyspark.sql import functions as F, SparkSession
 
 from dq.engine.deequ.expression import apply_constraint_suggestion
+from dq.spark_callbacks import ensure_the_jvm_can_call_python
 
 logger = logging.getLogger(__name__)
 
@@ -140,6 +141,10 @@ class DeequConstraintsBuilder:
             logger.debug("Rule description: '%s'", suggestion["rule_description"])
             logger.debug("Python code: `%s`", suggestion["code_for_constraint"])
 
+        # The suggestions are applied with Python assertions; started
+        # PySpark's way first, the session's callback server is the JVM's
+        # to call back on (see dq.spark_callbacks).
+        ensure_the_jvm_can_call_python()
         check = Check(
             spark_session=spark,
             level=CheckLevel.Warning,

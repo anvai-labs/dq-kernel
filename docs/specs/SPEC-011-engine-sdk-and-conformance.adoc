@@ -2,7 +2,7 @@
 :toc:
 :sectlinks.
 
-Status: Verified — CI run 45739970088 green on PR #62, re-verified after the attribution amendment (first verified in CI run 45604665907 on PR #60); a defect in G5's promise was fixed on 2026-11-28, and verified in its own run +
+Status: Verified — CI run 45739970088 green on PR #62, re-verified after the attribution amendment (first verified in CI run 45604665907 on PR #60); a defect in G5's promise was fixed on 2026-11-28, and verified in its own run; a defect outside the gates was fixed the same day, and verified in its own run: an engine's Python callbacks left a session the JVM could not call back into, and a job that did not end +
 Date: 2026-11-24 +
 Driven by: ADR-012, ADR-002 +
 Milestone: M1 +
@@ -234,4 +234,57 @@ so, the same way, everywhere.
   `dq/tests/test_cli.py` and `dq/tests/test_core_install_check.py`.
 ====
 
-Links: ADR-012; ADR-002; SPEC-015; SPEC-016; SPEC-017; SPEC-018.
+[NOTE]
+====
+Amended 2026-11-28, after a stream refused its callback (SPEC-022).
+
+* *An engine that hands the JVM a Python callable must leave the session
+  able to be called back into.* The Deequ engine, the schema-validation
+  engine and the constraints builder give pydeequ a Python function for
+  every assertion. pydeequ 1.7.0 then starts the session's callback server
+  itself (`PythonCallback.__init__`, in `pydeequ/scala_utils.py`) and never
+  tells the JVM. PySpark starts that server when something first needs it,
+  and ends by telling the JVM the port
+  (`pyspark.java_gateway.ensure_callback_server_started`); finding one
+  already running, it does nothing.
+* *Measured on Spark 3.5.9, in processes of their own, after one Deequ rule
+  with an assertion.* The same rule without one left no server, and its
+  process ended at once.
+** With a Python thread pinned to a JVM thread -- PySpark's default, and
+   how this repository runs -- the server listened on a port of its own, on
+   a thread that is not a daemon, and the JVM went on pointing at its
+   default, 25334, where nothing listened.
+** *The process did not end.* `main` returned, and the interpreter sat in
+   `threading._shutdown` waiting for that thread (killed after 25 s).
+** *The JVM could not call Python on a thread of its own.* A stream's
+   `foreachBatch` failed with `Error while obtaining a new communication
+   channel` -- `Connection refused` -- and `[STREAM_FAILED]`. Deequ's own
+   assertions were none the worse: on a thread that serves a Python thread
+   the JVM reuses the socket Python opened for it (py4j's
+   `PythonClient.getConnection`), and never needs the port. That is why no
+   Deequ test saw any of it, and the stream's tests did, run after them.
+** With the threads not pinned (`PYSPARK_PIN_THREAD=false`), the server
+   took the fixed port 25334, which is where the JVM looks, so its stream
+   ran; its process did not end either. And a second process on the
+   machine, doing the same, could not have the port: `Py4JNetworkError`,
+   and its own gateway shut ("Gateway is not connected").
+* *What mends it, measured both ways.* Told where Python listens -- the
+  call PySpark's own start ends with -- the stream's batch reached its
+  callback. And starting the server PySpark's way before pydeequ is handed
+  a function leaves pydeequ nothing to start: the server is a daemon, the
+  JVM is told, the stream runs and the process ends.
+* *What the repair does not do: shut a server down.* Shutting pydeequ's
+  server down and starting PySpark's returned at once while the JVM held
+  no connection to it, and was still waiting after 240 s while it held one
+  -- in the close of a connection that its reader was still reading. A
+  server that listens is kept and told; one already shut down is replaced.
+* `dq.spark_callbacks.ensure_the_jvm_can_call_python` is called where the kernel
+  hands pydeequ a function. Measured by `dq/tests/test_deequ_session.py`
+  -- a job in a process of its own: its rule's assertion evaluated, the
+  JVM told, a stream's callback reached, and the process ended; and each
+  engine handing a function over only after the session was made whole --
+  and by `dq/tests/test_spark_callbacks.py` (every state a session can be
+  in).
+====
+
+Links: ADR-012; ADR-002; SPEC-015; SPEC-016; SPEC-017; SPEC-018; SPEC-022.

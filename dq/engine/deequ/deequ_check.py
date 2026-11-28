@@ -8,6 +8,7 @@ from pydeequ.verification import VerificationSuite
 
 from dq.engine import checkspec
 from dq.engine.deequ.expression import parse_assertion
+from dq.spark_callbacks import ensure_the_jvm_can_call_python
 
 
 class DeequCheck:
@@ -54,6 +55,12 @@ class DeequCheck:
     def apply_checks(
         self, verification_run_builder: VerificationSuite, spark_session: SparkSession
     ):
+        # A check with an assertion hands pydeequ a Python function, and
+        # pydeequ then starts the session's callback server its own way: on
+        # a thread that is not a daemon, without telling the JVM, which can
+        # no longer call Python back on a thread of its own. PySpark's own
+        # start, done first, is one the JVM is told of -- and a daemon.
+        ensure_the_jvm_can_call_python()
         if self._single_check_mode:
             check = Check(
                 spark_session=spark_session,

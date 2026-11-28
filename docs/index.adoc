@@ -231,6 +231,14 @@ SparkSession.builder \
     .getOrCreate()
 ----
 
+Every `assertion` a Deequ check carries is a Python function the JVM calls back. The kernel
+makes the session able to be called back into before it hands the first one over
+(`dq.spark_callbacks.ensure_the_jvm_can_call_python`), as it does for the schema-validation engine and
+for the constraints builder. pydeequ's own way of opening that channel leaves the JVM unable to
+call Python on a thread of its own -- a stream's `foreachBatch` callback then fails with `Error
+while obtaining a new communication channel` -- and leaves a job that does not end when `main`
+returns.
+
 [[outcome-contract]]
 === Outcome contract
 

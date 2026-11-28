@@ -14,6 +14,7 @@ from pyspark.sql import DataFrame
 
 from dq.utils import keys
 from dq.engine.schemavalidation.schemavalidation_check import SchemavalidationCheck
+from dq.spark_callbacks import ensure_the_jvm_can_call_python
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +74,11 @@ class SchemavalidationEngine(DQEngine):
             f"{keys.SCHEMA_VALIDATION_SCHEMA}.catalog_type", None
         )
         single_check_mode = self._config.get(keys.DQ_SINGLE_CHECK_MODE, True)
+        # The constraints are built with Python assertions, which pydeequ
+        # answers by starting the session's callback server its own way --
+        # untold to the JVM, and not a daemon. Started PySpark's way first,
+        # there is nothing for it to start (see dq.spark_callbacks).
+        ensure_the_jvm_can_call_python()
         schema_validation_check = self._last_schema_check = SchemavalidationCheck(
             schema_config=self._config.get(keys.SCHEMA_VALIDATION_SCHEMA, {}),
             single_check_mode=single_check_mode,
