@@ -2,11 +2,11 @@
 :toc:
 :sectlinks.
 
-Status: Accepted +
+Status: Accepted — amended 2026-11-28 with what was measured before anything was built +
 Date: 2026-11-24 +
 Driven by: ADR-001, ADR-014 +
 Milestone: M4 +
-Depends on: SPEC-015, SPEC-012 +
+Depends on: SPEC-012, SPEC-015 +
 
 == Purpose
 
@@ -17,40 +17,106 @@ batch and a clear answer to what happens when a batch fails.
 
 == In scope
 
-* `dq.streaming`: a callback factory for `foreachBatch` that runs the shared
-  run core on each micro-batch.
-* A deterministic run key per batch, derived from the batch id, so a
-  batch's evidence is addressable.
-* Reuse of engines across batches where the engine caches its construction.
-* Append-only evidence: each batch appends to the configured sink.
-* An explicit per-batch failure policy: log and continue, or raise and stop
-  the stream.
-* Gate policy per batch (SPEC-012).
+* `dq.streaming.per_batch`: builds the callback a streaming query hands to
+  `foreachBatch`. The callback runs the shared run core on each micro-batch
+  that carries rows.
+* One run per batch, under its own run key; each run's record names the
+  stream and the batch, so a batch's evidence is addressable.
+* Engines are built once, when the callback is made, and used for every
+  batch: an engine that caches its construction builds it once.
+* Append-only evidence: each batch's run goes through the sink's own scope,
+  as a batch run's does.
+* An explicit per-batch failure policy for a batch whose gate failed: log
+  and continue, or raise and stop the stream.
+* The pack's gate policy per batch (SPEC-012), and with it everything the
+  run core does per run -- history policies (SPEC-020) and row outputs
+  (SPEC-021).
 
 == Out of scope
 
-* Stateful or windowed checks across batches;
+* Stateful or windowed checks across batches: a check sees its batch;
 * exactly-once evidence delivery beyond what the sink's run scope provides;
-* managing or scheduling the streaming query itself.
+* managing or scheduling the streaming query itself;
+* a rule-pack key for the stream: the stream's name and its failure policy
+  are the query's, and are given where the query is defined.
 
 == Contracts
 
 * The callback is a function of configuration and the shared run core; it
-  duplicates none of the batch path.
+  duplicates none of the batch path. What a pack answers for a frame is the
+  same through `DQFramework.run()` and through the callback.
 * Aggregate checks are evaluated per micro-batch and documented as such.
-* A raising policy stops the stream only after the batch's evidence is
-  persisted.
+* A batch with no rows is not judged: nothing runs and nothing is recorded.
+  It is not data, and a record saying "passed" about no data would be a
+  lie. (`skip_empty=False` judges it.)
+* A run's key is the batch's time. Within a stream the keys strictly
+  increase; each record's identity names the stream and the batch id, which
+  is what makes a batch's evidence addressable. A batch reprocessed after a
+  restart is a new run under a new key, and its identity says which batch
+  it is.
+* An engine is built once per rule and restamped with each batch's run key
+  (`DQEngine.for_run`), as a batch run's engine is stamped when it is built.
+* The failure policy is about a batch whose gate failed. `on_failure` is
+  `log` (the default) or `raise`: logged with the batch's number and the
+  checks that block, or raised -- as a `ValidationError` -- after the
+  batch's evidence is committed, which stops the stream.
+* A batch that could not be judged -- an engine or a sink raised -- stops
+  the stream under either policy: it left no evidence, and going on would
+  be to say nothing about data that was not checked.
+* Nothing stays on the driver between batches: the callback keeps no frame
+  and no outcome once it has returned.
+* Streams sharing a database name a namespace each in their repository:
+  a run's key is a time, and two streams can start a batch in the same
+  millisecond.
+
+== Configuration
+
+The pack is any rule pack: each rule's dataframes name the batch's frame,
+whatever they are called.
+
+[source,python]
+----
+from dq.streaming import per_batch
+
+callback = per_batch(
+    load_config("rules.conf"),
+    job_id=spark.sparkContext.applicationId,
+    stream="orders-landing",
+    on_failure="raise",            # "log" (default) | "raise"
+)
+
+(spark.readStream.format("parquet").schema(ORDERS).load("/landing/orders")
+    .writeStream
+    .option("checkpointLocation", "/checkpoints/orders-landing")
+    .trigger(processingTime="1 minute")
+    .foreachBatch(callback)
+    .start())
+----
+
+A file stream reads the files in its path and in directories shaped like a
+partition (`day=2026-11-28`), and nothing else. A path that holds Spark
+writers' output directories yields no batch and no word: give the path the
+files are in, or `recursiveFileLookup=true`.
 
 == Acceptance gates
 
-* G1 — A rate-limited in-memory stream of three batches produces one run's
-  worth of evidence per batch, each under its own run key.
-* G2 — Under the log-and-continue policy a failing batch does not stop the
-  stream; under the raise policy it does, after its evidence is persisted.
-* G3 — An engine that caches its construction is constructed once across
-  batches (asserted with a counting factory).
-* G4 — No state accumulates on the driver across batches beyond the sink's
-  own buffering.
+* G1 — A stream of three batches, each a file dropped after the batch
+  before it, produces one run's evidence for each, under three run keys,
+  each record naming its batch id.
+* G2 — Under `on_failure = "log"` a batch whose gate failed does not stop
+  the stream, and the batch after it is judged; under `"raise"` the stream
+  stops, and that batch's evidence was persisted first.
+* G3 — An engine is built once per rule, when the callback is made, and
+  one instance serves every batch (asserted with a counting loader).
+* G4 — No state accumulates on the driver across batches: no batch frame
+  and no outcome is alive once its callback has returned.
+* G5 — A batch with no rows is not judged; and a batch that could not be
+  judged stops the stream under either policy.
+* G6 — The callback duplicates none of the batch path: the same pack over
+  the same frame answers the same through `DQFramework.run()` and through
+  the callback.
+* G7 — What the callback needs of the pack is judged when the callback is
+  made, not at the first batch.
 
 == Progress
 
@@ -58,5 +124,56 @@ batch and a clear answer to what happens when a batch fails.
 * [ ] G2 — not started
 * [ ] G3 — not started
 * [ ] G4 — not started
+* [ ] G5 — not started
+* [ ] G6 — not started
+* [ ] G7 — not started
 
-Links: ADR-001; ADR-014; SPEC-012; SPEC-015.
+[NOTE]
+====
+Amended 2026-11-28, before anything was built, with what was measured on
+Spark 3.5.9.
+
+* *A file stream reads a path and its partition-shaped directories, and
+  nothing else.* Files in a sub-directory that is not `key=value` are not
+  read: as a stream, no batch and no word, for as long as it runs; as a
+  batch, no rows when a schema is given and `UNABLE_TO_INFER_SCHEMA` when
+  none is. Every Spark writer leaves such a directory, so the first probes
+  pointed a stream at the parent of one and measured nothing for an hour.
+  `recursiveFileLookup=true` reads them; a `day=1` directory is read.
+  *How to apply:* give a stream the path the files are in.
+* *One batch per file is had by dropping each file after the batch before
+  it.* A stream started on an empty directory read each file dropped into
+  it as its own batch, ids 0, 1 and 2. Three files already there went into
+  one batch, `maxFilesPerTrigger=1` notwithstanding. That is the shape of
+  G1's stream.
+* *A rate source promises no batch its size.* Its first batch is empty,
+  and what the others hold depends on the trigger and on the machine: at
+  50 rows a second and a trigger of half a second, this one gave batch 0
+  nothing and batches 1 to 7 fifty rows each, about one batch a second.
+  The first draft's "rate-limited in-memory stream of three batches" could
+  not be had.
+* *A callback that raises fails the stream.* The batches before it ran
+  (0 and 1, then 2 raised), `awaitTermination()` raised
+  `StreamingQueryException` -- with a timeout given, as without -- the
+  query was no longer active, and `query.exception()` carried the Python
+  traceback.
+* *Batch ids are the query's, from its checkpoint.* They start at 0 and go
+  on across a restart from a checkpoint (0, 1; then 2); without one they
+  start again at 0. So they name a batch within one stream, not across
+  streams or restarts -- which is why the run key is not derived from the
+  batch id, as the first draft had it, and the record's identity is. A key
+  so derived would have been the same for another stream's batch, and for
+  this stream's after a restart; and the kernel reads a run key as time
+  (ADR-013's freshness, retention), which a batch id is not.
+* *The stream lets a batch's frame go.* Once the callback has returned, no
+  reference to the frame was alive in the probe (a weak reference died);
+  what stays alive between batches is the callback's own doing, and G4
+  reads it so.
+* *Two slips of the probe's own, recorded because a reader may make
+  them.* `writeStream` is a property in PySpark, and the trigger has a
+  method of its own: passed as an option it is ignored, which two runs
+  measured nothing by. And `readStream.format("parquet")` must be given
+  its schema.
+====
+
+Links: ADR-001; ADR-006; ADR-013; ADR-014; ADR-015; SPEC-012; SPEC-015; SPEC-020; SPEC-021.
