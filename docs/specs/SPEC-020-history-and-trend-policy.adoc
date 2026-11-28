@@ -2,9 +2,9 @@
 :toc:
 :sectlinks.
 
-Status: Accepted +
+Status: Accepted — amended 2026-11-28 with what was measured before anything was built +
 Date: 2026-11-24 +
-Driven by: ADR-007 (a policy pack consumes evidence; no ML in the kernel) +
+Driven by: ADR-007 (a policy pack consumes evidence; no ML in the kernel), ADR-006 +
 Milestone: M4 +
 Depends on: SPEC-007, SPEC-012 +
 
@@ -19,46 +19,150 @@ kernel feature.
 
 == In scope
 
-* A `HistoryStore` read port: the previous outcome for a check, a series of
-  values for a check, and recent runs for a dataset. Implementations: the
-  SQLAlchemy sink (SPEC-007) and an in-memory store for tests.
-* A `Policy` port evaluated after a run, with the run's outcomes and the
-  history store, returning additional outcomes.
-* Built-in policies: freshness (time since the last successful run), volume
-  change (row count against the previous run, absolute or relative), and
-  new failure (a check failing for the first time in N runs).
-* Statistical detectors behind a `Detector` port — z-score, robust z-score,
-  rolling range — for numeric metric series.
-* Policy outcomes join the run's evidence stream with `details.origin`
-  naming the policy, and default to `warn`.
+* A run's record: what a run decided, kept where its evidence is. A sink
+  that keeps one holds, for each run, its outcomes -- in the kernel's one
+  shape, whatever the engine -- and the gate's decision. The durable SQL
+  sink (SPEC-007) and the in-memory sink keep one; the file and catalog
+  sink does not.
+* A `HistoryStore` read port over that record: the earlier runs of a
+  dataset, the previous outcome of a check, and a series of numbers a check
+  carried.
+* A `Policy` port, evaluated by the run core after the rules and before the
+  gate, with the run's outcomes and the history; it returns outcomes.
+* Four built-in policies: `freshness`, `volume_change`, `new_failure` and
+  `outlier`.
+* Statistical detectors behind a `Detector` port -- z-score, robust
+  z-score, rolling range -- for a series of numbers.
+* `dqframework.policies`: explicit configuration, validated in a stage of
+  its own by `dq-validate`.
 
 == Out of scope
 
 * Machine-learned anomaly detection (an optional later pack, and never in
   the kernel);
 * a metrics warehouse or a long-running collector;
-* retroactive rewriting of past evidence: history is read, never mutated.
+* retroactive rewriting of past evidence: history is read, never mutated;
+* a history anywhere but a sink's record: a run over files, with a report
+  and no repository, has none, and a pack that names a policy there is
+  refused;
+* freshness read from the data (a load timestamp in a column): here a
+  dataset is as fresh as its last run that passed.
 
 == Contracts
 
 * The kernel does not change. Policies read outcomes and produce outcomes.
-* A policy outcome is ordinary evidence: it is in the report, the sinks, and
-  the gate like any other check.
+* A run's record is written once the gate is decided, inside the run's own
+  scope, and rolls back with it: a run that raised leaves none.
+* A run never reads itself: history is the runs before it, by run key.
+* A policy outcome is ordinary evidence: it is in the report, the sink and
+  the gate like any other check, and gates by its level and the pack's gate
+  policy. `freshness` is labelled `freshness`; a policy that judges one
+  check is labelled `<policy>:<check>`. An entry may take a `name` of its
+  own, and must where two would share a label. A label a rule's outcome
+  already carries refuses the run.
 * Every threshold is explicit configuration; nothing is inferred silently.
-* With no history available, trend policies report "no baseline" as a
-  skipped, non-failing outcome.
+  A policy that judges a number names the check and the path to it in the
+  outcome's `details` (`metric = "observed.numerator"`).
+* What cannot be judged is said, not guessed. Such an outcome is a skipped
+  one: `success` is true -- it blocks nothing, and the report's summary
+  counts it as passed -- and `details.skipped` says why: `no baseline`,
+  `not enough history`, `no spread` or `previous value is zero`.
+* What cannot be read is refused, before any work. By `dq-validate`, for
+  the configuration: an unknown policy, a threshold missing or not a
+  number, a check or a path not named where the policy needs one, two
+  entries with one label, policies named where no repository keeps a
+  record. By the run, for what the configuration promised and the evidence
+  lacks: a check the run has no outcome for, or a path where it carries
+  no number.
+
+== The policies
+
+Time is the run key, in milliseconds: a policy judges the present run by
+the runs whose key is smaller. An age is written `24h`, `90m`, `7d`, `30s`,
+or as a number of milliseconds.
+
+[cols="2,5",options="header"]
+|===
+|Policy |What it judges
+
+|`freshness`
+|Time since the latest earlier run whose gate passed. No earlier run
+passed: skipped, `no baseline`. Else `age_millis <= max_age`.
+
+|`volume_change`
+|A number this run's `check` carries at `metric`, against the same number
+in the latest earlier run that carried it. None did: skipped, `no baseline`.
+With `max_delta`: `abs(value - previous) <= max_delta`. With `max_ratio`:
+a previous value of zero is skipped, `previous value is zero`; else
+`abs(value - previous) / abs(previous) <= max_ratio`.
+
+|`new_failure`
+|Each check that failed in this run, and that an earlier run carried. It
+failed in none of the `runs` earlier runs that carried it: a first failure,
+reported. It failed in one: a repeated failure, not reported. No earlier
+run carried it: skipped, `no baseline`. One outcome per check it judges.
+
+|`outlier`
+|A number this run's `check` carries at `metric`, against the `window`
+numbers before it, by a `detector`. Fewer than the detector needs: skipped,
+`not enough history`. A series with no spread: skipped, `no spread`.
+|===
+
+[cols="1,3,2,2",options="header"]
+|===
+|Detector |Flagged when |Needs earlier values |Threshold
+
+|`z_score`
+|`abs(value - mean) / stdev > threshold`, the sample standard deviation
+|8 |a number, 3 by default
+
+|`robust_z_score`
+|`abs(0.6745 * (value - median) / MAD) > threshold`, the median absolute
+deviation
+|8 |a number, 3.5 by default
+
+|`rolling_range`
+|the value is below the least or above the greatest of the window
+|2 |none
+|===
+
+An entry's level is `warn` unless it says `error`.
+
+== Configuration
+
+[source,hocon]
+----
+dqframework {
+  repository { type = postgres, dataset = orders }
+  gate { fail_on = "error" }        // a failed warning blocks nothing
+  policies = [
+    { policy = freshness, max_age = 24h }
+    { policy = volume_change, check = rows, metric = "observed.numerator", max_ratio = 0.5 }
+    { policy = new_failure, runs = 5 }
+    { policy = outlier, check = rows, metric = "observed.numerator",
+      detector = robust_z_score, threshold = 3.5, window = 20 }
+  ]
+}
+----
 
 == Acceptance gates
 
-* G1 — The three built-in policies return the specified outcomes for
-  prepared histories (fresh, stale, unchanged, changed volume, first
-  failure, repeated failure).
-* G2 — Policy outcomes carry `origin` and `warn` criticality, and appear in
-  the report and the sink of the same run.
+* G1 — The built-in policies return the specified outcomes for prepared
+  histories: a fresh and a stale dataset, an unchanged and a changed volume
+  (absolute and relative), a first failure and a repeated one.
+* G2 — Policy outcomes carry `origin` and `warn` criticality, and are in the
+  report and in the sink of the same run: the run that follows reads them
+  from the record.
 * G3 — Each detector flags a prepared series with a known outlier and does
   not flag a flat one.
 * G4 — An empty history yields a skipped outcome and never a failure.
 * G5 — `dq.policy` and `dq.history` import with all extras blocked.
+* G6 — A run leaves a record a later run can read, whatever the engine: its
+  outcomes in the kernel's one shape and the gate's decision. A run that
+  raised leaves none.
+* G7 — What cannot be judged is said and what cannot be read is refused,
+  before any work: by `dq-validate` for the configuration, by the run for
+  what the configuration promised and the evidence lacks.
 
 == Progress
 
@@ -67,5 +171,49 @@ kernel feature.
 * [ ] G3 — not started
 * [ ] G4 — not started
 * [ ] G5 — not started
+* [ ] G6 — not started
+* [ ] G7 — not started
 
-Links: ADR-007; SPEC-007; SPEC-012; SPEC-013.
+[NOTE]
+====
+Amended 2026-11-28, before anything was built, with what was measured.
+
+* *A history needs a record, and the durable sink kept none that a policy
+  could read.* After a run it holds one `runs` row, whose `status` is
+  `completed` whenever the transaction commits -- the gate's verdict is
+  nowhere -- and only the artifacts engines that persist write, each in
+  its own shape. Deequ's `verifications` rows carry `check_status` and
+  `check_level`; the portable engine's carry `success` and `details` as
+  JSON text. So "the last successful run" and "the previous outcome of a
+  check" could not be answered from SQL, and the spec asked for neither
+  to be written. A run's record is in scope now, and two gates were added
+  for it, G6 and G7.
+* *A number is read only where an outcome carries one.* The portable
+  engine writes what it measured: `observed.numerator` and
+  `observed.denominator`, exact -- the row count is `observed.numerator`
+  of a `hasSize` check and `observed.denominator` of a completeness check.
+  Deequ's outcome states its value in prose (`constraint_message`), as no
+  number at all. A policy that names a check and a path is therefore the
+  honest design, where "the row count" had been assumed; `freshness` and
+  `new_failure` judge every engine, `volume_change` and `outlier` only a
+  check that carries a number.
+* *The policies run inside the run, not after it.* "Evaluated after a run"
+  had left G2 with nowhere to put the outcome: the report is built from
+  what the run returns and the gate is decided before the scope closes.
+  They are evaluated after the rules and before the gate.
+* *A skipped outcome is `success: true`.* The outcome contract has one
+  boolean, and the report's summary counts passed and failed; a third
+  state would be a change to `dq-report/v1`. What is not judged blocks
+  nothing and says so in `details.skipped`.
+* *A failed policy gates like any failed check.* At `warn`, under the
+  default gate policy, it blocks. The example names `fail_on = "error"`.
+* *Detectors were given a minimum and a definition.* "Z-score, robust
+  z-score, rolling range" named three; a standard deviation from three
+  points means little, and a range of one point flags any change at all.
+* *`volume_change` names a number, not "the row count".* The first
+  amendment's wording, "row count against the previous run", assumed a
+  count every run carries. None does: a run has a row count only where a
+  check measured it.
+====
+
+Links: ADR-007; ADR-006; SPEC-007; SPEC-012; SPEC-013.
