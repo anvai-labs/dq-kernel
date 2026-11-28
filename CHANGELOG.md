@@ -564,6 +564,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The Deequ engines leave a session the JVM can call back into, and a job
+  that ends** (SPEC-011). pydeequ starts PySpark's callback server itself for
+  every check that takes a Python function -- every assertion -- on a thread
+  that is not a daemon, and without telling the JVM. After a Deequ or
+  schema-validation rule with an assertion, or a run of the constraints
+  builder, a stream's `foreachBatch` callback was refused (`Error while
+  obtaining a new communication channel`), and the process did not end when
+  `main` returned. With the threads not pinned, a second process on a
+  machine could no longer take the port pydeequ's server claims, and lost
+  its own gateway. The kernel starts the server PySpark's way before it
+  hands pydeequ a function (`dq.spark_callbacks.ensure_the_jvm_can_call_python`): a
+  daemon, and the JVM told where Python listens
 - **`dq-validate` translates a portable rule's plan as its engine will read
   it.** It did not, so it accepted a plan the engine refuses at run time:
   `examples/durable_evidence.conf` had validated since it was written and

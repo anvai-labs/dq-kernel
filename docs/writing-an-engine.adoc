@@ -214,6 +214,19 @@ gx = require_extra("great_expectations", "great_expectations", "greatexpectation
 
 The result names the extra, the package and the version range when the library is missing. Check first that the extra can share an environment with the others: the lock resolves one version per package for the union of all extras.
 
+=== Leave the session able to be called back into
+
+A vendor library may call a Python function of yours back from its JVM. pydeequ does, for every assertion, and it needs a way from the JVM into this process: PySpark opens one when something first needs it, and tells the JVM where it listens. A library that starts the same server itself, as pydeequ does, leaves the JVM looking where nothing listens -- a stream's `foreachBatch` callback, or a query listener, is then refused -- and leaves a job that does not end. Make the session whole before the first function is handed over:
+
+[source,python]
+----
+from dq.spark_callbacks import ensure_the_jvm_can_call_python
+
+ensure_the_jvm_can_call_python()
+----
+
+It is PySpark's own start where no server listens, tells the JVM where one listens when it has not been told, and does nothing where nothing is missing or no Spark session is. The three engines that hand pydeequ a function are held to it by `dq/tests/test_deequ_session.py`, one of them by a job in a process of its own.
+
 == Prove it
 
 The conformance suite is the contract as a test. Run it in the engine's own test suite:
