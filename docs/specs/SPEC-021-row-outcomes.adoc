@@ -129,9 +129,11 @@ and csv holds them.
 
 == Progress
 
-* [x] G1 — evidence: `dq/tests/test_row_outcomes_spark.py::test_dqx_rows_are_sorted_written_and_reported`
-  (seven rows: the two outputs partition them, the valid output holds the
-  input's columns alone, and each tagged row names the checks it failed)
+* [x] G1 — evidence: `dq/tests/test_row_outcomes_spark.py::test_dqx_rows_are_sorted_written_and_reported`,
+  `dq/tests/test_row_split_spark.py::test_the_split_partitions_the_frame_and_the_valid_rows_are_the_input_s`
+  (seven rows on the real engine: the two outputs partition them, the
+  valid output holds the input's columns alone, and each tagged row names
+  the checks it failed; and the same split on a frame made by hand)
 * [x] G2 — evidence: `dq/tests/test_row_outcomes.py::test_an_engine_that_does_not_tag_rows_refuses_before_its_own_work`,
   `::test_rows_with_no_data_sink_to_write_them_to_are_refused`,
   `::test_the_loader_refuses_before_the_engine_is_built`,
@@ -145,9 +147,11 @@ and csv holds them.
   `dq/tests/test_row_outcomes_spark.py::test_the_evidence_of_a_split_reaches_the_evidence_sink_with_the_run`
   (one outcome, labelled `<rule>:rows`, with the three counts and where
   each output was written; it reaches the evidence sink with the run)
-* [x] G5 — evidence: `dq/tests/test_row_outcomes_spark.py::test_the_partition_holds_under_ansi_mode`
+* [x] G5 — evidence: `dq/tests/test_row_outcomes_spark.py::test_the_partition_holds_under_ansi_mode`,
+  `dq/tests/test_row_split_spark.py::test_the_split_holds_under_ansi_mode`
   (with the control: the plain predicate loses every clean row on the same
-  frame)
+  frame -- on the real engine, and on a frame made by hand on the lane
+  where DQX has no release)
 * [x] G6 — evidence: `dq/tests/test_row_outcomes.py::test_the_capability_is_a_flag_every_engine_inherits_as_false`,
   `::test_dq_engines_shows_which_engines_tag_rows`,
   `::test_the_suite_holds_an_engine_that_declares_the_capability_to_the_partition`,
@@ -214,6 +218,14 @@ Amended 2026-11-28, while building.
   would be found without the quarantine they came from.
 * *The published schema says "at least one output" with `anyOf`,* which
   the kernel's own schema validator did not read. It does now.
+* *The lane without DQX measured the split at one line in two.* DQX
+  0.17.x has no release for Python 3.13, so the engine's own tests skip
+  on CI's 3.13 lane, and the first run's log showed its changed lines
+  half covered there: the shape that matters -- the null, the ANSI mode
+  -- was held on one lane only. The frame DQX hands back is now made by
+  hand, with columns of DQX's names, in `test_row_split_spark.py`, and
+  the split, both `quarantine_on` settings, the null and the ANSI mode
+  are measured on both lanes.
 ====
 
 The example is run, not only validated: `dq/tests/test_row_outcomes_spark.py::test_the_checked_in_example_s_rule_runs`
