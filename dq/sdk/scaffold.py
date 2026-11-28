@@ -68,6 +68,7 @@ class {Class}(DQEngine):
         "row_filter": False,
         "failed_rows": False,
         "persistence": False,
+        "row_outcomes": False,
     }}
 
     def _prepare(self, dataframe) -> List[Any]:

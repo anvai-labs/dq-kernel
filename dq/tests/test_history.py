@@ -11,9 +11,6 @@ the sink keeps one, and the run after it reads it.
 """
 
 import json
-import os
-import subprocess
-import sys
 from pathlib import Path
 from unittest.mock import patch
 
@@ -37,6 +34,7 @@ from dq.tests.sink_support import provision
 from dq.tests.sink_support import rows as stored
 from dq.tests.sink_support import sqlite_engine
 from dq.tests.history_support import MINUTE, NOW, ROWS, History, a_run, rows
+from dq.tests.import_support import run_with_every_extra_blocked
 from dq.tests.test_framework_contract import framework_with_rules
 from dq.tests.test_spark_free import EXTRAS
 
@@ -586,38 +584,13 @@ def test_a_run_over_files_is_refused_before_a_dataset_is_read():
 def test_the_policy_pack_and_the_history_import_with_every_extra_blocked():
     """From the package's own dependencies alone, with every extra's
     packages forbidden even to be looked up."""
-    code = f"""
-import sys
-
-BLOCKED = {sorted(EXTRAS)!r}
-
-
-class Block:
-    def find_spec(self, fullname, path=None, target=None):
-        if fullname.split(".")[0] in BLOCKED:
-            raise AssertionError(fullname + " was imported")
-
-sys.meta_path.insert(0, Block())
-import dq.history
-import dq.policy
-
-assert callable(dq.policy.evaluate_policies)
-assert issubclass(dq.history.HistoryStore, __import__("abc").ABC)
-print("ok")
-"""
-    environment = {
-        name: value
-        for name, value in os.environ.items()
-        if not name.startswith(("COV_CORE_", "COVERAGE_", "PYTHONPATH"))
-    }
-    environment["PYTHONPATH"] = str(ROOT)
-    done = subprocess.run(
-        [sys.executable, "-c", code],
-        capture_output=True,
-        text=True,
-        timeout=120,
-        env=environment,
-        cwd=str(ROOT),
+    done = run_with_every_extra_blocked(
+        "import dq.history\n"
+        "import dq.policy\n"
+        "assert callable(dq.policy.evaluate_policies)\n"
+        'assert issubclass(dq.history.HistoryStore, __import__("abc").ABC)\n'
+        'print("ok")\n',
+        EXTRAS,
     )
     assert done.returncode == 0, done.stderr + done.stdout
     assert done.stdout.strip() == "ok"

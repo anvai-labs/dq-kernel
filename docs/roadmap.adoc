@@ -230,9 +230,9 @@ a command, or an observed CI run is not a gate.
 | SPEC-021
 | link:specs/SPEC-021-row-outcomes.adoc[Row outcomes — tagging and quarantine]
 | M4
-| Accepted
-| 0/7
-| amended 2026-11-28 with what was measured before anything was built
+| In Progress
+| 7/7
+| built on 2026-11-28, every gate with the test that measures it; Verified waits on the run
 
 | SPEC-022
 | link:specs/SPEC-022-streaming-validation.adoc[Streaming validation]
@@ -272,7 +272,7 @@ a command, or an observed CI run is not a gate.
 * M1: 5/5 specs verified; 27/27 acceptance gates met
 * M2: 3/3 specs verified; 13/13 acceptance gates met
 * M3: 3/4 specs verified; 17/22 acceptance gates met
-* M4: 2/4 specs verified; 12/23 acceptance gates met
+* M4: 2/4 specs verified; 19/23 acceptance gates met
 * M5: 0/3 specs verified; 0/9 acceptance gates met
 * Shipped: 3/3 specs verified; 7/7 acceptance gates met
 * No milestone: 0/1 specs verified; 0/3 acceptance gates met

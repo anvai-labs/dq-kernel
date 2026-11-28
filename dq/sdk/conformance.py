@@ -44,6 +44,13 @@ it with a ``ConfigurationError`` before anything runs: Spark reads such a
 string as an expression, and measured on Spark 3.5 two engines answered
 "passed" to a not-null check over data where that column held a null.
 
+``rows_factory`` is optional too (SPEC-021). It builds the engine for a
+rule with a ``rows`` block, asking for its rows sorted into valid and
+quarantined. An engine that declares ``row_outcomes`` must report one
+outcome about them whose counts partition the frame and whose locations
+are the sink's own; the suite writes nothing. Any other engine must
+refuse the rule before anything runs, as it must a misnamed column.
+
 Nothing here imports an engine or a vendor library.
 """
 
@@ -209,12 +216,143 @@ def _check_attribution_under_reordering(
         )
 
 
+class _RecordingDataSink:
+    """A data sink that writes nothing and remembers where it was asked to write."""
+
+    def __init__(self):
+        self.written: List[str] = []
+
+    def write(self, frame, destination) -> str:
+        self.written.append(destination.where)
+        return destination.where
+
+
+#: What the evidence of a split carries, and nothing else: no row, and
+#: nothing the engine said about one (SPEC-021).
+ROWS_EVIDENCE_KEYS = frozenset({"criticality", "rows", "written"})
+ROWS_COUNTS = ("input", "valid", "quarantined")
+
+
+def _row_outcome_problems(
+    rows_factory: Callable[[], DQEngine], frame
+) -> Tuple[List[str], List[str]]:
+    """Return ``(checks, problems)`` for an engine asked for its rows.
+
+    ``rows_factory`` builds the engine for a rule that asks for rows. An
+    engine that declares ``row_outcomes`` sorts them, and reports counts
+    that partition the frame and where it wrote what it was asked for. An
+    engine that does not declare it refuses, with a ``ConfigurationError``,
+    before anything runs.
+    """
+    checks: List[str] = []
+    problems: List[str] = []
+    engine = rows_factory()
+    if engine.CAPABILITIES.get("row_outcomes", None) is not True:
+        checks.append("row_outcomes_are_refused_without_the_capability")
+        _, refusal = _run(engine, frame)
+        if refusal is None:
+            problems.append(
+                _problem(
+                    "row_outcomes_are_refused_without_the_capability",
+                    "declares no 'row_outcomes' but was asked for rows and "
+                    "sorted them anyway; outputs are never silently ignored",
+                )
+            )
+        elif (
+            not isinstance(refusal, ConfigurationError)
+            or "rows" not in str(refusal).lower()
+        ):
+            problems.append(
+                _problem(
+                    "row_outcomes_are_refused_without_the_capability",
+                    f"was asked for rows and answered {_why(refusal)}; refuse "
+                    "with a ConfigurationError that says the engine does not "
+                    "tag rows",
+                )
+            )
+        return checks, problems
+
+    check = "row_outcomes_partition_the_input"
+    checks.append(check)
+    sink = _RecordingDataSink()
+    try:
+        outcomes = [
+            outcome.to_legacy()
+            for outcome in normalize_outcomes(engine.apply(frame, data_sink=sink))
+        ]
+        failed = None
+    except Exception as error:  # noqa: BLE001 - the failure is the finding
+        outcomes, failed = [], error
+    if failed is not None:
+        problems.append(
+            _problem(check, f"asked for rows, the engine failed: {_why(failed)}")
+        )
+        return checks, problems
+    evidence = [
+        outcome
+        for outcome in outcomes
+        if str(outcome.get("check", "")).endswith(":rows")
+    ]
+    if len(evidence) != 1:
+        problems.append(
+            _problem(
+                check,
+                f"asked for rows, reported {len(evidence)} outcomes about them; one "
+                "is the evidence of the split, labelled '<rule>:rows' and carrying "
+                "the counts",
+            )
+        )
+        return checks, problems
+    outcome = evidence[0]
+    details = outcome.get("details", None) or {}
+    if outcome.get("success") is not True or set(details) != ROWS_EVIDENCE_KEYS:
+        problems.append(
+            _problem(
+                check,
+                "the evidence of the split is a pass whose details hold exactly "
+                f"{', '.join(sorted(ROWS_EVIDENCE_KEYS))}; got success="
+                f"{outcome.get('success')!r} and {sorted(details)}",
+            )
+        )
+    counts = details.get("rows", None)
+    counted = (
+        isinstance(counts, Mapping)
+        and all(type(counts.get(key)) is int for key in ROWS_COUNTS)
+        and counts.get("input")
+        == counts.get("valid", -1) + counts.get("quarantined", -1)
+    )
+    if not counted:
+        problems.append(
+            _problem(
+                check,
+                "the counts do not partition the frame: 'rows' holds input, valid "
+                f"and quarantined as whole numbers that add up; got {counts!r}",
+            )
+        )
+    written = details.get("written", None)
+    if (
+        not isinstance(written, Mapping)
+        or not written
+        or not all(isinstance(where, str) and where for where in written.values())
+        or list(written.values()) != sink.written
+    ):
+        problems.append(
+            _problem(
+                check,
+                "'written' names, for each output, where the sink wrote it: got "
+                f"{written!r}, and the sink was asked to write {sink.written}",
+            )
+        )
+    return checks, problems
+
+
 def conformance_problems(
     engine_factory: EngineFactory,
     frame,
     sink_factory: Optional[Callable[[], Any]] = None,
     reordered_factory: Optional[EngineFactory] = None,
     misnamed_factory: Optional[Callable[[], DQEngine]] = None,
+    rows_factory: Optional[Callable[[], DQEngine]] = None,
 ) -> ConformanceReport:
     """Run an engine through the conformance suite.
 
@@ -234,6 +372,12 @@ def conformance_problems(
             by anything but a plain identifier. Given it, the suite checks
             that the engine refuses it with a ``ConfigurationError``
             before anything runs (SPEC-025).
+        rows_factory: Builds the engine for a rule that asks for its rows,
+            sorted into valid and quarantined (a ``rows`` block, SPEC-021).
+            Given it, the suite checks that an engine declaring
+            ``row_outcomes`` reports counts that partition the frame and
+            where each output was written, and that any other engine
+            refuses before anything runs.
 
     Returns:
         The :class:`ConformanceReport`.
@@ -374,6 +518,14 @@ def conformance_problems(
                 "produced no valid outcomes"
             )
         return ConformanceReport(tuple(checks), tuple(problems), tuple(notes))
+    if rows_factory is None:
+        if engine.CAPABILITIES.get("row_outcomes", None) is True:
+            notes.append("row outcomes were not checked: no rows_factory was given")
+    else:
+        found, wrong = _row_outcome_problems(rows_factory, frame)
+        checks.extend(found)
+        problems.extend(wrong)
+
     if sink_factory is None:
         notes.append("persistence was not checked: no sink_factory was given")
         return ConformanceReport(tuple(checks), tuple(problems), tuple(notes))
@@ -453,6 +605,7 @@ def assert_engine_conforms(
     sink_factory: Optional[Callable[[], Any]] = None,
     reordered_factory: Optional[EngineFactory] = None,
     misnamed_factory: Optional[Callable[[], DQEngine]] = None,
+    rows_factory: Optional[Callable[[], DQEngine]] = None,
 ) -> ConformanceReport:
     """Assert that an engine conforms to the engine contract (ADR-012).
 
@@ -461,7 +614,12 @@ def assert_engine_conforms(
             check that found it.
     """
     report = conformance_problems(
-        engine_factory, frame, sink_factory, reordered_factory, misnamed_factory
+        engine_factory,
+        frame,
+        sink_factory,
+        reordered_factory,
+        misnamed_factory,
+        rows_factory,
     )
     assert report.conforms, f"does not conform:\n{report.summary()}"
     return report

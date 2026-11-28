@@ -8,7 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-
+- **Row outcomes: tagging and quarantine** (SPEC-021, ADR-015). A rule with a
+  `rows` block has the frame its engine checked sorted into valid and
+  quarantined rows, and writes them where the block says, through a data
+  sink that is not the evidence sink. The `row_outcomes` capability is
+  declared by the DQX engine first; any other engine asked for rows refuses
+  before any data is read, by the loader before the engine is built. A row
+  is quarantined by the rule that blocks a pipeline (`quarantine_on`:
+  `error`, or `any`); the counts come from one aggregation and nothing is
+  written until they partition the frame; the evidence is one outcome with
+  counts and locations. Measured before it was built: under Spark's ANSI
+  mode a clean row does not compare as empty, and a plain split writes no
+  valid rows at all. See `examples/dqx_row_outcomes.conf`
 - **History and trend policies** (SPEC-020, ADR-007). One run cannot say whether
   the data is fresh, whether a count moved, or whether a check is failing for
   the first time; a policy answers from the runs before. A run now keeps a

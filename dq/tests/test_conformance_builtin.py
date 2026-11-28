@@ -159,6 +159,15 @@ def misnamed_factory(name):
     return lambda: EngineLoader().load_engine(name, rule_for(name, "s.t"), 1)
 
 
+def rows_factory(name, frame):
+    """Build engines for a rule that asks for its rows (SPEC-021). DQX
+    tags them, and sorts them; every other built-in engine must refuse
+    before anything runs. The suite's own sink writes nothing."""
+    return _factory(
+        name, {**RULES[name], "rows": {"valid": {"path": "/nowhere/valid"}}}
+    )
+
+
 def _factory(name, rules):
     spec = BUILT_IN_ENGINES[name]
     module = importlib.import_module(spec.module)
@@ -193,6 +202,7 @@ NOT_REORDERED = (
     "attribution under reordering was not checked: no reordered_factory was given"
 )
 NOT_MISNAMED = "column references were not checked: no misnamed_factory was given"
+NOT_ROWS = "row outcomes were not checked: no rows_factory was given"
 
 
 @pytest.mark.parametrize("name", built_in_engines())
@@ -204,7 +214,15 @@ def test_every_built_in_engine_conforms(spark, name):
         InMemorySink,
         reordered_factory(name, frame),
         misnamed_factory(name),
+        rows_factory(name, frame),
     )
+    if name == "dqx":
+        # The one built-in engine that tags rows sorts them, and its counts
+        # partition the frame (SPEC-021).
+        assert "row_outcomes_partition_the_input" in report.checks
+        assert NOT_ROWS not in report.notes
+    else:
+        assert "row_outcomes_are_refused_without_the_capability" in report.checks
     if BUILT_IN_ENGINES[name].column_keys:
         # The engine is asked for a rule that names a column Spark would not
         # read as a name, and refuses it before it is imported (SPEC-025).

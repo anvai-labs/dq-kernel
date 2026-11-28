@@ -30,6 +30,7 @@ from dq.engine.registry import (
 from dq.exceptions import ConfigurationError
 from dq.policy import policy_problems
 from dq.portable_config import plan_of
+from dq.rows import rows_problems
 from dq.schema import rule_pack_schema_errors
 from dq.utils.config_utils import config_format, load_config
 
@@ -69,6 +70,7 @@ def _engine_payload_errors(pack: RulePack) -> List[str]:
                 f"'{renamed}'; update the configuration"
             )
             continue
+        errors.extend(rows_problems(rule.definition, f"Rule {rule.index}: "))
         payload_key = payload_key_for(engine_key)
         if not payload_key:
             continue  # an extension engine owns its own payload contract
@@ -142,10 +144,11 @@ def validate_config_document(
             without it.
 
     Validation proceeds in stages -- syntax, the envelope against the
-    schema, the shape of each rule, then each built-in engine's payload,
-    the names it gives a column among them (SPEC-025), a portable rule's
-    plan as its engine will translate it, then the pack's policies
-    (SPEC-020) -- and reports every problem of the first failing stage.
+    schema, the shape of each rule, then each built-in engine's payload --
+    a ``rows`` block (SPEC-021), the names it gives a column (SPEC-025), a
+    portable rule's plan as its engine will translate it -- then the pack's
+    policies (SPEC-020) -- and reports every problem of the first failing
+    stage.
 
     Returns:
         The :class:`ConfigValidation`; ``errors`` is empty when the pack is

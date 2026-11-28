@@ -90,8 +90,58 @@
           "minItems": 1,
           "items": { "type": "string", "minLength": 1 },
           "description": "Logical dataframes the rule validates. Default: [\"default\"]."
+        },
+        "rows": {
+          "$ref": "#/$defs/rows",
+          "description": "Which row outputs the rule produces and where each goes (SPEC-021). Only an engine that tags rows can honour it; the others refuse it before any data is read."
         }
       }
+    },
+    "rows": {
+      "type": "object",
+      "description": "The rows a rule sorts its frame into, and where each is written (SPEC-021, ADR-015). The valid rows are the input's columns; the tagged and the quarantined rows also carry what each row failed.",
+      "properties": {
+        "quarantine_on": {
+          "type": "string",
+          "enum": ["error", "any"],
+          "description": "error (default): a row that failed an error-level check is quarantined. any: a warning quarantines it too."
+        },
+        "quarantine": { "$ref": "#/$defs/destination" },
+        "tagged": { "$ref": "#/$defs/destination" },
+        "valid": { "$ref": "#/$defs/destination" }
+      },
+      "additionalProperties": false,
+      "anyOf": [
+        { "required": ["quarantine"] },
+        { "required": ["tagged"] },
+        { "required": ["valid"] }
+      ]
+    },
+    "destination": {
+      "type": "object",
+      "description": "Where one output is written: a path or a table, never both.",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "An absolute path or a URI. Written in `format`, parquet unless given."
+        },
+        "table": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A table name of one to three parts, written in the table's own format."
+        },
+        "format": { "type": "string", "enum": ["parquet", "csv", "json", "orc", "avro", "delta"] },
+        "mode": {
+          "type": "string",
+          "enum": ["append", "overwrite", "error"],
+          "description": "append (default), overwrite, or error."
+        },
+        "partition_by": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "options": { "type": "object", "additionalProperties": { "type": "string" } }
+      },
+      "additionalProperties": false,
+      "oneOf": [{ "required": ["path"] }, { "required": ["table"] }]
     },
     "notifier": {
       "type": "object",

@@ -138,6 +138,13 @@ def test_engine_names_are_not_enumerated_in_the_schema():
         ),
         ({"$ref": "#/$defs/name"}, "x", True),
         ({"$ref": "#/$defs/name"}, 1, False),
+        # anyOf: one alternative is enough, where oneOf insists on exactly one.
+        ({"anyOf": [{"required": ["a"]}, {"required": ["b"]}]}, {"a": 1}, True),
+        ({"anyOf": [{"required": ["a"]}, {"required": ["b"]}]}, {"a": 1, "b": 2}, True),
+        ({"anyOf": [{"required": ["a"]}, {"required": ["b"]}]}, {"c": 3}, False),
+        ({"anyOf": [{"type": "string"}, {"type": "number"}]}, "s", True),
+        ({"anyOf": [{"type": "string"}, {"type": "number"}]}, 1, True),
+        ({"anyOf": [{"type": "string"}, {"type": "number"}]}, None, False),
     ],
 )
 def test_each_keyword(schema, instance, valid):

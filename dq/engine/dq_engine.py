@@ -6,11 +6,14 @@ import logging
 import time
 import warnings
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 from pyhocon import ConfigTree
 
-from dq.exceptions import ConfigurationError
+from dq.exceptions import ConfigurationError, ValidationError
+from dq.engine.checkspec import build_result
+from dq.rows import RowsRequest, rows_requested
 from dq.utils import keys
 
 if TYPE_CHECKING:  # light-core: the engine contract imports with no extras installed
@@ -20,10 +23,42 @@ if TYPE_CHECKING:  # light-core: the engine contract imports with no extras inst
 CRITICALITY_LEVELS = ("native", "derived", "absent")
 
 #: Boolean capability flags.
-FLAG_CAPABILITIES = ("row_filter", "failed_rows", "persistence")
+FLAG_CAPABILITIES = ("row_filter", "failed_rows", "persistence", "row_outcomes")
 
 #: Every key a capability manifest may carry.
 CAPABILITY_KEYS = ("criticality",) + FLAG_CAPABILITIES
+
+
+@dataclass(frozen=True)
+class RowSplit:
+    """A frame's rows sorted, for a rule that asks for them (SPEC-021).
+
+    Attributes:
+        tagged: The frame with the engine's own failure columns on it.
+        valid: The rows that passed: the input's columns, and nothing else.
+        quarantined: The rows that did not: the input's columns and the
+            engine's, so each names the checks it failed.
+        input_rows: How many rows the frame held.
+        valid_rows: How many of them are valid.
+        quarantined_rows: How many are quarantined. The three come from one
+            aggregation, and the first is the sum of the other two.
+    """
+
+    tagged: Any
+    valid: Any
+    quarantined: Any
+    input_rows: int
+    valid_rows: int
+    quarantined_rows: int
+
+    def output(self, name: str) -> Any:
+        """Return the frame of the output ``name`` asks for.
+
+        Args:
+            name: One of :data:`dq.rows.OUTPUTS`: ``quarantine``, ``tagged``
+                or ``valid``.
+        """
+        return self.quarantined if name == "quarantine" else getattr(self, name)
 
 
 def capability_problems(capabilities) -> list:
@@ -138,11 +173,15 @@ class DQEngine(ABC):
     #: * ``row_filter`` / ``failed_rows`` -- boolean support flags.
     #: * ``persistence`` -- whether the engine persists evidence to a
     #:   repository (``False`` engines refuse one).
+    #: * ``row_outcomes`` -- whether the engine can tag rows with what they
+    #:   failed and sort them into valid and quarantined (SPEC-021). An
+    #:   engine that declares it implements :meth:`_row_outcomes`.
     CAPABILITIES = {
         "criticality": "absent",
         "row_filter": False,
         "failed_rows": False,
         "persistence": True,
+        "row_outcomes": False,
     }
 
     def __init_subclass__(cls, **kwargs):
@@ -177,22 +216,36 @@ class DQEngine(ABC):
         self._config = config
         self._dqts = dqts
 
-    def apply(self, dataframe, repository=None) -> List[Dict[str, Any]]:
-        """Template method: guard, log, prepare, execute, persist.
+    def apply(self, dataframe, repository=None, data_sink=None) -> List[Dict[str, Any]]:
+        """Template method: guard, log, prepare, execute, sort rows, persist.
 
         Args:
             dataframe: Engine-native frame to validate.
             repository: Optional ``OutcomeSink``; nothing is persisted
                 when falsy.
+            data_sink: Optional :class:`dq.data_sinks.DataFrameSink`, where
+                a rule's ``rows`` block has its outputs written (SPEC-021).
 
         Returns:
             List of metric dictionaries with ``check``, ``success``,
-            and ``details`` keys.
+            and ``details`` keys. A rule that asks for rows has one more:
+            the evidence of its split.
 
         Raises:
             ConfigurationError: When the engine declares
-                ``persistence=False`` and a repository is configured.
+                ``persistence=False`` and a repository is configured; or
+                when the rule asks for rows this engine cannot tag, or that
+                have nowhere to be written. Each is asked before the
+                engine's own work, so before any data is read.
+            ValidationError: When the split does not partition the input.
+                Nothing is written then.
         """
+        rows = self._rows_asked_for()
+        if rows is not None and data_sink is None:
+            raise ConfigurationError(
+                f"{type(self).__name__} is asked for rows and was given no data "
+                "sink to write them to: a run writes rows only where it has one"
+            )
         if repository and not self.CAPABILITIES.get("persistence", True):
             raise ConfigurationError(
                 f"{type(self).__name__} declares persistence=False; engine "
@@ -201,9 +254,79 @@ class DQEngine(ABC):
             )
         self._log_processing_start()
         prepared = self._prepare(dataframe)
-        metrics = self._execute(dataframe, prepared)
+        metrics = list(self._execute(dataframe, prepared))
+        if rows is not None:
+            metrics.append(self._rows_evidence(dataframe, prepared, rows, data_sink))
         self._persist_outcomes(repository, metrics, dataframe)
         return metrics
+
+    def _rows_asked_for(self) -> Optional[RowsRequest]:
+        """Return what the rule asks of its rows, or ``None`` where it asks for nothing.
+
+        Raises:
+            ConfigurationError: The ``rows`` block is malformed, or the rule
+                asks for rows and this engine does not tag them.
+        """
+        return rows_requested(
+            self._config, self.CAPABILITIES, engine=type(self).__name__
+        )
+
+    def _rows_evidence(
+        self, dataframe, prepared, rows: RowsRequest, data_sink
+    ) -> Dict[str, Any]:
+        """Sort the rows, write what was asked for, and return the evidence of it.
+
+        The split is the engine's (:meth:`_row_outcomes`), the writing is
+        the sink's, and what comes back here is counts and locations:
+        never a row.
+        """
+        split = self._row_outcomes(dataframe, prepared)
+        if split.input_rows != split.valid_rows + split.quarantined_rows:
+            raise ValidationError(
+                "the rows this rule sorted do not partition the frame: "
+                f"{split.input_rows} rows in, {split.valid_rows} valid and "
+                f"{split.quarantined_rows} quarantined. Nothing was written"
+            )
+        written = {
+            name: data_sink.write(split.output(name), destination)
+            for name, destination in rows.outputs
+        }
+        label = self._config.get(keys.DQ_RULE_NAME, None) or "rule"
+        return build_result(
+            f"{label}:rows",
+            True,
+            {
+                "rows": {
+                    "input": split.input_rows,
+                    "valid": split.valid_rows,
+                    "quarantined": split.quarantined_rows,
+                    "quarantine_on": rows.quarantine_on,
+                },
+                "written": written,
+            },
+            criticality="error",
+        )
+
+    def _row_outcomes(self, dataframe, prepared) -> "RowSplit":
+        """Return the frame's rows sorted, for an engine that tags rows.
+
+        Called by :meth:`apply` right after :meth:`_execute`, on the same
+        frame, and only for a rule that asks for rows: an engine that kept
+        the frame it checked uses it here rather than checking again.
+
+        Returns:
+            The :class:`RowSplit`. Its counts come from one aggregation over
+            the tagged frame, so they agree with each other; no row is
+            brought back for them.
+
+        Raises:
+            ConfigurationError: Always, here: an engine that declares
+                ``row_outcomes`` implements this hook.
+        """
+        raise ConfigurationError(
+            f"{type(self).__name__} declares row_outcomes and does not implement "
+            "_row_outcomes: it cannot sort the rows this rule asks for"
+        )
 
     def _log_processing_start(self) -> None:
         """Log the rule/engine preamble shared by engine ``apply`` methods."""

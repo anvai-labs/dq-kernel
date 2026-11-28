@@ -2,7 +2,7 @@
 :toc:
 :sectlinks.
 
-Status: Accepted — amended 2026-11-28 with what was measured before anything was built +
+Status: In Progress — built on 2026-11-28, every gate with the test that measures it; Verified waits on the run +
 Date: 2026-11-24 +
 Driven by: ADR-011 role D, ADR-015 +
 Milestone: M4 +
@@ -66,6 +66,10 @@ many rows failed, but nothing can route those rows.
   scale. No raw row reaches the driver.
 * Evidence carries counts and a location, never row contents: no row, and
   none of what the engine said about a row.
+* The outputs are written `quarantine`, `tagged`, `valid`, in that order:
+  the valid rows last. Where they are, everything else is, and a pipeline
+  that reads them next never finds them without the quarantine they were
+  sorted from.
 * The data sink is not the evidence sink. Neither implements the other, and
   an `OutcomeSink` is never asked for a row.
 
@@ -97,7 +101,10 @@ is `parquet` unless given (`csv`, `json`, `orc`, `avro` or `delta`). With a
 `table`, the format is the table's own. `mode` is `append` unless given
 (`overwrite`, `error`); `partition_by` and `options` are the writer's own.
 A path is absolute or a URI, a table is a validated name, and a partition
-column is a plain identifier.
+column is a plain identifier. What DQX appends to a row is nested, and csv
+holds flat columns only: the DQX engine refuses its `quarantine` and
+`tagged` outputs in csv before its checks run. Its `valid` rows are flat,
+and csv holds them.
 
 == Acceptance gates
 
@@ -122,13 +129,35 @@ column is a plain identifier.
 
 == Progress
 
-* [ ] G1 — not started
-* [ ] G2 — not started
-* [ ] G3 — not started
-* [ ] G4 — not started
-* [ ] G5 — not started
-* [ ] G6 — not started
-* [ ] G7 — not started
+* [x] G1 — evidence: `dq/tests/test_row_outcomes_spark.py::test_dqx_rows_are_sorted_written_and_reported`
+  (seven rows: the two outputs partition them, the valid output holds the
+  input's columns alone, and each tagged row names the checks it failed)
+* [x] G2 — evidence: `dq/tests/test_row_outcomes.py::test_an_engine_that_does_not_tag_rows_refuses_before_its_own_work`,
+  `::test_rows_with_no_data_sink_to_write_them_to_are_refused`,
+  `::test_the_loader_refuses_before_the_engine_is_built`,
+  `dq/tests/test_row_outcomes_spark.py::test_the_loader_refuses_a_rule_that_asks_rows_of_an_engine_that_cannot_tag_them`
+* [x] G3 — evidence: `dq/tests/test_row_outcomes.py::test_nothing_is_written_and_nothing_is_sorted_when_no_output_is_configured`,
+  `::test_the_valid_rows_are_written_last`,
+  `dq/tests/test_row_outcomes_spark.py::test_a_table_a_format_a_partition_and_the_writer_s_options`,
+  `::test_a_destination_in_mode_error_refuses_to_write_over_what_is_there`,
+  `::test_nothing_is_written_when_no_output_is_configured`
+* [x] G4 — evidence: `dq/tests/test_row_outcomes.py::test_the_evidence_of_a_split_is_counts_and_locations`,
+  `dq/tests/test_row_outcomes_spark.py::test_the_evidence_of_a_split_reaches_the_evidence_sink_with_the_run`
+  (one outcome, labelled `<rule>:rows`, with the three counts and where
+  each output was written; it reaches the evidence sink with the run)
+* [x] G5 — evidence: `dq/tests/test_row_outcomes_spark.py::test_the_partition_holds_under_ansi_mode`
+  (with the control: the plain predicate loses every clean row on the same
+  frame)
+* [x] G6 — evidence: `dq/tests/test_row_outcomes.py::test_the_capability_is_a_flag_every_engine_inherits_as_false`,
+  `::test_dq_engines_shows_which_engines_tag_rows`,
+  `::test_the_suite_holds_an_engine_that_declares_the_capability_to_the_partition`,
+  `::test_and_an_engine_that_does_not_declare_it_to_its_refusal`,
+  `dq/tests/test_conformance_builtin.py::test_every_built_in_engine_conforms`
+  (every built-in engine is asked for rows: DQX sorts them, the other
+  seven refuse)
+* [x] G7 — evidence: `dq/tests/test_row_outcomes.py::test_what_a_rows_block_gets_wrong_is_named`,
+  `::test_dq_validate_reports_a_malformed_block_and_passes_a_good_one`,
+  `::test_the_published_schema_judges_the_block_too`
 
 [NOTE]
 ====
@@ -164,5 +193,31 @@ Spark 3.5.9 and DQX 0.17.2.
   The gate policy already has the words for this split (ADR-013), so the
   rows take them: `error`, or `any`.
 ====
+
+[NOTE]
+====
+Amended 2026-11-28, while building.
+
+* *csv cannot hold what a row failed.* DQX's failure columns are an array
+  of a struct, and Spark refuses to write them as csv
+  (`UNSUPPORTED_DATA_TYPE_FOR_DATASOURCE`). The first test that wrote the
+  quarantined rows as csv found it. The DQX engine now refuses its
+  `quarantine` and `tagged` outputs in csv before its checks run; the
+  valid rows are the input's columns alone, and csv holds them.
+* *An engine is handed a data sink only where a rule asks for rows.*
+  The framework gives every run one, and every engine would have had to
+  take a parameter it never asked for. A run hands it on only for a pack
+  with a `rows` block, so engines written before -- and the stand-ins
+  their tests use -- are called as they always were.
+* *The valid rows are written last.* A write that fails fails the run,
+  and what was written before it stays. Written first, the valid rows
+  would be found without the quarantine they came from.
+* *The published schema says "at least one output" with `anyOf`,* which
+  the kernel's own schema validator did not read. It does now.
+====
+
+The example is run, not only validated: `dq/tests/test_row_outcomes_spark.py::test_the_checked_in_example_s_rule_runs`
+takes the rule from `examples/dqx_row_outcomes.conf` and writes its rows
+to destinations of the test's own.
 
 Links: ADR-011; ADR-015; ADR-012; ADR-013; SPEC-013.

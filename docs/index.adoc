@@ -476,6 +476,59 @@ The helper appends partitioned file results and appends to or creates catalog ta
 suffixes. It does not implement retries, alert delivery, retention, or access control; those are
 deployment responsibilities.
 
+[[row-outcomes]]
+=== Row outcomes: tagging and quarantine
+
+A run says which checks failed and how many rows they failed. A rule with a `rows` block also routes
+those rows (SPEC-021, ADR-015): the frame its engine checked is sorted into the rows that passed and
+the rows that did not, and each is written where the block says.
+
+[source,hocon]
+----
+rows = {
+  quarantine_on = "error"                  // "error" (default) | "any"
+  quarantine = { path = "s3://lake/quarantine/orders" }
+  tagged = { path = "s3://lake/tagged/orders", partition_by = ["ingest_date"] }
+  valid = { table = "silver.orders", mode = "append" }
+}
+----
+
+[cols="1,4",options="header"]
+|===
+|Output |What it holds
+
+|`valid`
+|The rows that passed: the input's columns, and nothing else. Written last: where it is, the
+rest is.
+
+|`quarantine`
+|The rows that did not: the input's columns and the engine's, so each names the checks it failed.
+
+|`tagged`
+|The whole frame, with the engine's failure columns on it.
+|===
+
+* *A row is quarantined by the rule that blocks a pipeline.* `quarantine_on = "error"` (the
+default) quarantines a row that failed an error-level check; `"any"` quarantines a row that failed
+a warning too. A row that failed only a warning is valid, and tagged.
+* *Only an engine that tags rows can do it.* The DQX engine is the first; `dq-engines` shows which
+do (the *Row outcomes* column). A rule that asks any other engine is refused before any data is
+read -- by the loader, before the engine is built -- and so is a rule that asks for rows where no
+data sink was given, as in `dq-run`, which writes no rows.
+* *The two partition the frame.* The counts come from one aggregation, and nothing is written until
+`input = valid + quarantined` holds. It holds under Spark's ANSI mode too, where a row with nothing
+against it does not compare as empty.
+* *Evidence carries counts and locations, never a row.* One more outcome per rule that asks, labelled
+`<rule>:rows`: the three counts, and where each output was written. Rows go through the data sink
+(`dq.data_sinks`), never through the evidence sink.
+* *A destination is a `path` or a `table`, never both.* A path is absolute or a URI, written in
+`format` (`parquet` unless given; `csv`, `json`, `orc`, `avro`, `delta`); `mode` is `append`
+unless given (`overwrite`, `error`); `partition_by` and `options` are the writer's own. The DQX
+engine's tagged and quarantined rows are nested, and are refused in csv before its checks run.
+
+`dq-validate` reports a malformed block. A failure to write is the writer's own exception, and fails
+the run. `examples/dqx_row_outcomes.conf` is a complete pack.
+
 === Durable SQL sink
 
 `repository { type = "postgres" }` keeps evidence in a SQL database instead of files (ADR-006):

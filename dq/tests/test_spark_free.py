@@ -127,6 +127,21 @@ except AssertionError:
     assert result.stdout.strip() == "blocked"
 
 
+def test_the_extra_blocker_really_blocks_even_a_lookup():
+    """A blocker that blocks nothing would pass the tests that use it."""
+    from dq.tests.import_support import run_with_every_extra_blocked
+
+    done = run_with_every_extra_blocked("import pyhocon\n", {"pyhocon"})
+    assert done.returncode != 0 and "pyhocon was imported" in done.stderr
+    # Asked whether it is installed, which imports nothing: still refused.
+    done = run_with_every_extra_blocked(
+        "import importlib.util\nimportlib.util.find_spec('pyhocon')\n", {"pyhocon"}
+    )
+    assert done.returncode != 0 and "pyhocon was imported" in done.stderr
+    done = run_with_every_extra_blocked("import pyhocon\nprint('ok')\n", set())
+    assert done.returncode == 0 and done.stdout.strip() == "ok"
+
+
 # --------------------------------------------------------------------- G4
 
 

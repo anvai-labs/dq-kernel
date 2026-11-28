@@ -51,6 +51,7 @@ def test_json_output_is_stable_and_complete(capsys):
             "row_filter": False,
             "failed_rows": False,
             "persistence": True,
+            "row_outcomes": False,
         },
     }
     assert listed["businessrules"]["renamed_from"] == ["custom"]
@@ -73,6 +74,8 @@ def test_text_output_is_a_table_with_one_row_per_engine(capsys):
         "Failed",
         "rows",
         "Persistence",
+        "Row",
+        "outcomes",
     ]
     rows = [line for line in lines if line.split(" ")[0] in BUILT_IN_ENGINES]
     assert len(rows) == len(BUILT_IN_ENGINES)
@@ -110,7 +113,7 @@ def test_an_engine_whose_vendor_library_is_missing_is_reported_not_raised(
         if line.startswith("deequ")
     ]
     assert deequ_row[1:4] == ["checks", "spark,deequ", "no"]
-    assert deequ_row[4:] == ["-", "-", "-", "-"]  # no manifest could be read
+    assert deequ_row[4:] == ["-", "-", "-", "-", "-"]  # no manifest could be read
     assert "  deequ: pyspark, pydeequ -- pip install 'dq-kernel[spark,deequ]'" in out
 
 

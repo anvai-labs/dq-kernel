@@ -105,6 +105,20 @@ assert_engine_conforms(
 
 The engine must refuse it with a `ConfigurationError`; building it fails `column_names_are_refused`, and so does refusing it any other way. Without the argument the report says column references were not checked.
 
+To have the suite check the rows, pass a factory that builds the engine for a rule that asks for them:
+
+[source,python]
+----
+assert_engine_conforms(
+    lambda dqts=None: MyEngine(make_config(), dqts=dqts),
+    frame,
+    InMemorySink,
+    rows_factory=lambda: MyEngine(make_config(rows={"valid": {"path": "/nowhere/valid"}})),
+)
+----
+
+The suite writes nothing. An engine that declares `row_outcomes` must report one outcome about its rows whose counts add up and whose locations are the sink's own (`row_outcomes_partition_the_input`); any other engine must refuse the rule before anything runs (`row_outcomes_are_refused_without_the_capability`). Without the argument the report of an engine that declares the capability says row outcomes were not checked.
+
 === Declare what the engine can do
 
 `CAPABILITIES` is a manifest, checked when the engine class is defined and again when it is loaded:
@@ -124,9 +138,38 @@ The engine must refuse it with a `ConfigurationError`; building it fails `column
 
 | `persistence`
 | The engine can hand metric and verification artifacts to a repository. Declare `False` while it cannot; the framework then refuses a configured repository before any work, instead of dropping evidence silently.
+
+| `row_outcomes`
+| The engine can tag rows with what they failed and sort them into valid and quarantined rows (SPEC-021). Declare `True` only with the hook under <<sorting-rows, Sorting rows>> below; a rule that asks an engine without it for rows is refused before any data is read.
 |===
 
 A subclass states only what differs from its parent. An invalid manifest -- an unknown key, a misspelled level, a non-boolean flag -- fails at the definition, not at first use.
+
+[[sorting-rows]]
+=== Sorting rows
+
+A rule can ask for the rows its checks judged: a `rows` block names the `valid` rows, the `quarantine` rows, the `tagged` frame with your failure columns on it, and where each is written. An engine that declares `row_outcomes` implements one hook, and the framework does the rest -- refuses a block the engine cannot honour, checks that the rows partition the frame, writes each output, and reports counts and locations as evidence. Never a row: evidence carries no row contents.
+
+[source,python]
+----
+from dq.engine.dq_engine import RowSplit
+
+
+class MyEngine(DQEngine):
+    CAPABILITIES = {"row_outcomes": True}
+
+    def _row_outcomes(self, dataframe, prepared) -> RowSplit:
+        # Called right after _execute on the same frame, only for a rule that
+        # asks for rows. Tag, sort and count here, at scale.
+        return RowSplit(
+            tagged=...,      # the frame, with the failure columns on it
+            valid=...,       # the rows that passed: the input's columns alone
+            quarantined=...,  # the rows that did not: the input's and yours
+            input_rows=...,   # the three from one aggregation over the frame,
+            valid_rows=...,   # so they agree with each other
+            quarantined_rows=...,
+        )
+----
 
 === Register it
 
