@@ -6,7 +6,7 @@ Status: Maintained by contract test (U7/TD-PROD-5) +
 Date: 2026-09-21
 
 This catalog maps every fail-closed boundary to its cause and remediation.
-The framework raises 320 raise sites across the modules below; the contract
+The framework raises 326 raise sites across the modules below; the contract
 test `dq/tests/test_error_catalog.py` keeps module coverage and exception
 types in sync with the code. Spec: SPEC-004.
 
@@ -452,6 +452,10 @@ DQX engine wiring: client-mode resolution and DQX-side validation gate.
   validation, `workspace` with an optional `client.profile`) and correct
   the flagged check definitions; DQX's error message names the offending
   check.
+* `ConfigurationError` -- a rule asks for the `quarantine` or the `tagged`
+  rows in csv (SPEC-021). What a row failed is nested, and csv holds flat
+  columns only. Write parquet, orc, avro, json or delta; the valid rows
+  are flat, and csv holds them.
 
 == dq/engine/checkspec.py
 
@@ -476,7 +480,17 @@ The engine contract's template method: capability guard before any work.
   (e.g. dqdl) is handed a configured repository. Remove the
   `dqframework.repository` block for that rule or pick a
   persistence-capable engine; refusing is load-bearing so evidence
-  requests are never silently dropped.
+  requests are never silently dropped. Or a rule asks for its rows
+  (SPEC-021) and the engine does not tag them, or was given no data sink
+  to write them to, or declares `row_outcomes` without implementing the
+  hook that sorts them. Each is asked before the engine's own work.
+* `ValidationError` -- the sorted rows do not partition the frame: the
+  counts of valid and quarantined rows do not add up to the input's.
+  Nothing is written.
+* Fix: a rule's `rows` block needs an engine that declares `row_outcomes`
+  (`dq-engines` lists them), a run with a data sink (`dq-kernel`), and, in
+  an engine of your own, a `_row_outcomes` hook whose three counts come
+  from one aggregation over the frame it checked.
 
 == dq/gate.py
 
@@ -777,3 +791,23 @@ every problem of every entry; a run refuses the first.
   not one, or two entries report under one label.
 * Fix: the message names the entry (`Policy 0`, `Policy 1`, ...) and the
   key; the guide's table says what each policy takes.
+
+== dq/rows.py
+
+A rule's `rows` block: which row outputs it produces and where each goes
+(SPEC-021). Read by `dq-validate` and by the engine template, and never
+given a frame.
+
+*Content:* 2 `ConfigurationError` sites.
+
+* Cause: the block is malformed -- no output named, an output with neither
+  a path nor a table or with both, a relative path, a table name of more
+  than three parts, a `format`, a `mode` or a `quarantine_on` that is not
+  one of the allowed, a partition column or an option of the wrong kind --
+  or the rule asks for rows and the engine does not tag them.
+* Fix: the message names the key; `examples/dqx_row_outcomes.conf` shows
+  a block. For the second, use an engine that declares `row_outcomes`
+  (`dq-engines` lists them) or remove the block: outputs are never
+  silently ignored. The frames are written by `dq.data_sinks`, whose
+  failures are the writer's own and fail the run.
+

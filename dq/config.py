@@ -66,6 +66,15 @@ class RulePack:
         return tuple(dict.fromkeys(rule.engine for rule in self.rules))
 
     @property
+    def asked_for_rows(self) -> bool:
+        """Whether any rule asks for its rows to be sorted and written (SPEC-021)."""
+        return any(
+            isinstance(rule.definition, Mapping)
+            and rule.definition.get("rows", None) is not None
+            for rule in self.rules
+        )
+
+    @property
     def gate_policy(self) -> str:
         """The gate policy (``dqframework.gate.fail_on``)."""
         return policy_from_config(self.config)

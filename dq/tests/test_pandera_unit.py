@@ -567,6 +567,7 @@ def test_the_capabilities_say_what_the_engine_does():
         "row_filter": False,
         "failed_rows": True,
         "persistence": False,
+        "row_outcomes": False,
     }
 
 

@@ -107,6 +107,7 @@ _COLUMNS = (
     "row_filter",
     "failed_rows",
     "persistence",
+    "row_outcomes",
 )
 
 

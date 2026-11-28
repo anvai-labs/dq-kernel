@@ -52,6 +52,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Optional, Sequence
 
 from dq.config import RuleRef
+from dq.data_sinks import DataFrameSink
 from dq.engine.registry import engines_that_cannot_run
 from dq.exceptions import EngineNotFoundError, ValidationError
 from dq.gate import GateDecision, evaluate_gate
@@ -108,6 +109,7 @@ def run_rules(
     max_bytes: int = MAX_BATCH_BYTES,
     policies: Sequence[Policy] = (),
     history: Optional[HistoryStore] = None,
+    data_sink: Optional[DataFrameSink] = None,
 ) -> RunResult:
     """Apply every rule, judge the pack's policies and decide the gate: one run.
 
@@ -115,6 +117,8 @@ def run_rules(
         rules: A validated rule pack's rules, in order.
         load_engine: ``(rule, run_key) -> engine``: something with
             ``apply(frame, repository=...)``, loaded for the rule's engine.
+            Where the run was given a data sink, it is handed on as
+            ``data_sink=``.
         dataset: ``logical name -> frame``: the dataset a rule names.
         run_key: The run's key, stamped on every outcome and artifact.
         job_id: What identifies the job that ran, on every outcome.
@@ -132,6 +136,9 @@ def run_rules(
         sink: Where engines persist; ``None`` persists nothing. One that
             keeps a run's record also keeps what this run decided, once the
             gate is decided, inside the run's own scope.
+        data_sink: Where a rule that asks for rows has them written
+            (SPEC-021); ``None`` where the run writes no rows. It is the
+            data plane, and is never the evidence sink.
         report: Reference to the run's ``dq-report/v1`` document, if one is
             written; carried on the gate event.
         max_outcomes: The most outcomes a run may produce before it is
@@ -227,7 +234,10 @@ def run_rules(
                     )
                     rule_started = clock()
                     try:
-                        summary_metrics = engine.apply(dataframe, repository=sink)
+                        handed = {"repository": sink}
+                        if data_sink is not None:
+                            handed["data_sink"] = data_sink
+                        summary_metrics = engine.apply(dataframe, **handed)
                         produced = len(cumulative_metrics)
                         for outcome in normalize_outcomes(summary_metrics):
                             kept(outcome)

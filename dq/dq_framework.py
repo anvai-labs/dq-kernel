@@ -8,6 +8,7 @@ import time
 
 
 from dq.config import parse_rule_pack
+from dq.data_sinks import SparkDataFrameSink
 from dq.engine.engine_loader import EngineLoader
 from dq.catalog.catalog_factory import CatalogFactory
 from dq.utils.config_utils import load_config, plain_key
@@ -258,6 +259,10 @@ class DQFramework:
             max_bytes=MAX_BATCH_BYTES,
             policies=policies,
             history=history,
+            # Only where a rule asks for rows: an engine is handed a data
+            # sink when it has one to write to, and called as before when
+            # it has none (SPEC-021).
+            data_sink=SparkDataFrameSink() if pack.asked_for_rows else None,
         )
         self.last_gate_decision = result.decision
         return result.outcomes

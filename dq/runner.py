@@ -133,7 +133,8 @@ def run(
             it is refused before a dataset is read: a rule that needs Spark,
             a portable rule that does not name the Arrow adapter, a
             configured sink, a dataset a rule needs that was not given or
-            does not exist, one given that no rule uses.
+            does not exist, one given that no rule uses, or a rule that asks
+            for rows.
         ImportError: When pyarrow is not installed, named with the extra.
     """
     reference = str(config)
@@ -207,6 +208,13 @@ def runnable(pack: RulePack, datasets: Any) -> dict:
             "dqframework.repository configures a sink, and a run over files "
             "does not persist: its evidence is the report"
         )
+    for rule in pack.rules:
+        if rule.definition.get("rows", None) is not None:
+            problems.append(
+                f"{rule.label} asks for rows, sorted into valid and quarantined: "
+                "a run over files writes no rows. The dq-kernel command writes "
+                "them, with an engine that tags rows"
+            )
     # A policy reads the runs before it: a run over files keeps no record.
     problems.extend(policy_problems(pack.config))
     if config_get(pack.config, "dqframework.policies", None):

@@ -39,6 +39,9 @@ from pyspark.sql import functions as F
 from dq.engine.dq_engine import DQEngine
 from dq.engine.dqx.dqx_check import DqxCheck
 from dq.engine.checkspec import build_result
+from dq.engine.dq_engine import RowSplit
+from dq.exceptions import ConfigurationError
+from dq.rows import RowsRequest, rows_requested
 from dq.utils.imports import require_extra
 
 logger = logging.getLogger(__name__)
@@ -82,6 +85,9 @@ class DqxEngine(DQEngine):
         "row_filter": True,
         "failed_rows": True,
         "persistence": True,
+        # DQX appends what each row failed, so the frame it checked can be
+        # sorted into valid and quarantined rows (SPEC-021).
+        "row_outcomes": True,
     }
 
     def __init__(self, config: ConfigTree, dqts: Optional[int] = None):
@@ -92,6 +98,10 @@ class DqxEngine(DQEngine):
         self._dqx_engine = None
         self._checks: Optional[List[Dict[str, Any]]] = None
         self._check_index: Dict[str, tuple] = {}
+        #: The frame DQX checked, with its result columns on it: kept from
+        #: ``_execute`` for the row split of the same apply, so the checks
+        #: run once.
+        self._tagged: Optional[DataFrame] = None
 
     def _prepare(self, dataframe) -> None:
         """Import DQX, build its engine, and build the checks -- once."""
@@ -110,8 +120,67 @@ class DqxEngine(DQEngine):
             keys -- one per configured check, in configuration order.
         """
         result_df = self._dqx_engine.apply_checks_by_metadata(dataframe, self._checks)
+        self._tagged = result_df
         failure_rows = self._aggregate_failures(result_df)
         return self._metrics_from_failures(failure_rows)
+
+    def _rows_asked_for(self) -> Optional[RowsRequest]:
+        """Return what the rule asks of its rows, or refuse what cannot be written.
+
+        What DQX appends to a row is an array of a struct. CSV cannot hold
+        it -- Spark refuses the write -- so the tagged and the quarantined
+        outputs are refused in that format here, before any data is read,
+        in words that say what to do. The valid output holds the input's
+        columns alone, and CSV can hold them.
+        """
+        rows = super()._rows_asked_for()
+        for name in ("quarantine", "tagged"):
+            destination = rows.destination(name) if rows is not None else None
+            if destination is not None and destination.format == "csv":
+                raise ConfigurationError(
+                    f"the '{name}' rows cannot be written as csv: what a row failed "
+                    "is nested, and csv holds flat columns only. Write parquet, "
+                    "orc, avro, json or delta"
+                )
+        return rows
+
+    def _row_outcomes(self, dataframe, prepared) -> RowSplit:
+        """Sort the frame DQX checked into valid and quarantined rows (SPEC-021).
+
+        A row holds what it failed in ``_errors`` and ``_warnings``. A row
+        with nothing against it holds null there, not an empty array: with
+        Spark's ANSI mode on, ``size(null)`` is null and a plain ``size(x) >
+        0`` would drop every clean row from the valid side. The null is read
+        as nothing failed. The three counts come from one aggregation over
+        the frame, and no row is brought back for them.
+        """
+        rows = rows_requested(self._config, self.CAPABILITIES, engine="DqxEngine")
+        errors = self._dqx.DefaultColumnNames.ERRORS.value
+        warnings = self._dqx.DefaultColumnNames.WARNINGS.value
+
+        def failed(column: str):
+            return F.coalesce(F.size(F.col(column)), F.lit(0)) > 0
+
+        failed_error, failed_warn = failed(errors), failed(warnings)
+        quarantined = (
+            failed_error
+            if rows.quarantine_on == "error"
+            else failed_error | failed_warn
+        )
+        counts = self._tagged.agg(
+            F.count(F.lit(1)).alias("input"),
+            F.sum(quarantined.cast("long")).alias("quarantined"),
+            F.sum((~quarantined).cast("long")).alias("valid"),
+        ).first()
+        return RowSplit(
+            tagged=self._tagged,
+            # The input's columns and nothing else: what a pipeline reads next.
+            valid=self._tagged.where(~quarantined).select(*dataframe.columns),
+            quarantined=self._tagged.where(quarantined),
+            input_rows=int(counts["input"]),
+            valid_rows=int(counts["valid"]),
+            quarantined_rows=int(counts["quarantined"]),
+        )
 
     def _import_dqx(self) -> None:
         """Import the optional DQX distribution lazily, once.

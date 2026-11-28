@@ -173,6 +173,7 @@ def test_a_manifest_states_only_what_differs_from_the_defaults():
         "row_filter": False,
         "failed_rows": False,
         "persistence": True,
+        "row_outcomes": False,
     }
 
 
@@ -224,6 +225,7 @@ def test_the_built_in_manifests_are_all_valid():
         "row_filter",
         "failed_rows",
         "persistence",
+        "row_outcomes",
     )
     for name, spec in BUILT_IN_ENGINES.items():
         try:

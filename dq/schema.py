@@ -40,6 +40,7 @@ SUPPORTED_KEYWORDS = frozenset(
         "$ref",
         "$schema",
         "additionalProperties",
+        "anyOf",
         "const",
         "description",
         "enum",
@@ -212,6 +213,12 @@ def validate_against_schema(
             errors.append(
                 f"{where}: must match exactly one alternative (matched {matched})"
             )
+
+    if "anyOf" in schema and not any(
+        not validate_against_schema(instance, option, root=root, path=where)
+        for option in schema["anyOf"]
+    ):
+        errors.append(f"{where}: must match at least one alternative")
     return errors
 
 

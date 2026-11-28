@@ -20,6 +20,7 @@ from dq.engine.registry import (
     refusal,
 )
 from dq.exceptions import ConfigurationError, EngineNotFoundError
+from dq.rows import rows_requested
 
 logger = logging.getLogger(__name__)
 
@@ -59,8 +60,10 @@ class EngineLoader:
             ValueError: If the engine name contains invalid characters.
             ConfigurationError: If the rule names a column by anything but
                 a plain identifier where the engine's payload names one --
-                refused before the engine is imported (SPEC-025) -- or if
-                the engine declares an invalid ``CAPABILITIES`` manifest.
+                refused before the engine is imported (SPEC-025); if the
+                engine declares an invalid ``CAPABILITIES`` manifest; or if
+                the rule asks for rows and the engine does not tag them --
+                refused before the engine is built (SPEC-021).
         """
         name = engine_name.lower()
 
@@ -143,6 +146,13 @@ class EngineLoader:
             raise ConfigurationError(
                 f"Engine '{name}' declares an invalid CAPABILITIES manifest: "
                 + "; ".join(problems)
+            )
+        if args and isinstance(args[0], Mapping):
+            # A rule that asks for rows, sorted into valid and quarantined,
+            # is refused here for an engine that cannot tag them: before the
+            # engine is built, and before any data is read (SPEC-021).
+            rows_requested(
+                args[0], engine_class.CAPABILITIES, engine=f"Engine '{name}'"
             )
         logger.debug("Loaded engine %s from %s", class_name, module_path)
         return engine_class(*args, **kwargs)
