@@ -2,7 +2,7 @@
 :toc:
 :sectlinks.
 
-Status: Accepted +
+Status: Accepted — amended 2026-11-28 with what was measured before anything was built +
 Date: 2026-11-24 +
 Driven by: ADR-011 role D, ADR-015 +
 Milestone: M4 +
@@ -18,44 +18,107 @@ many rows failed, but nothing can route those rows.
 == In scope
 
 * A `row_outcomes` capability and a tagging hook on the engine contract, for
-  engines able to attach per-row failure columns. DQX is first; it already
-  returns a tagged frame.
+  engines able to attach per-row failure columns. DQX is first.
 * A separate `DataFrameSink` port for the data plane. It is not the evidence
-  sink: one persists evidence, the other writes data.
-* Outputs per rule: the tagged frame, the valid rows, and the quarantined
-  rows, written through a data sink to a path or a table.
-* A configuration block naming which outputs a rule produces.
-* Evidence for the split: counts of valid and quarantined rows and a
-  reference to where the quarantined rows were written.
+  sink: one persists evidence, the other writes data. One implementation
+  writes a Spark frame to a path or a table.
+* A `rows` block on a rule, naming which outputs it produces -- `valid`,
+  `quarantine` and `tagged` -- and where each goes.
+* Evidence for the split: one outcome per rule that asks for rows, carrying
+  the input, valid and quarantined counts and where each output was written.
 
 == Out of scope
 
 * Raw failing rows in the evidence report (a modernization non-goal);
 * merging quarantined rows back;
 * row-level results for engines whose checks are aggregates, which have no
-  failing rows to tag.
+  failing rows to tag;
+* a row-level result on a backend that is not Spark: the one engine that
+  declares the capability runs on Spark, and the data sink writes Spark
+  frames;
+* a vendor's own output configuration: DQX 0.17.2 ships one (`OutputConfig`),
+  for its own runner. The kernel's port is the kernel's.
 
 == Contracts
 
-* An engine without the `row_outcomes` capability that is asked for outputs
-  fails closed with a `ConfigurationError`; outputs are never silently
-  ignored.
-* Valid and quarantined rows partition the input: their counts sum to the
-  row count.
-* Tagging happens in the engine, at scale. No raw row reaches the driver.
-* Evidence carries counts and a location, never row contents.
+* A capability, declared and never assumed. `row_outcomes` is a flag of the
+  capability manifest, `False` for every engine until it declares otherwise.
+  An engine that declares it implements one hook, called by the engine's
+  `apply` right after its checks and only when the rule asks for rows: it
+  returns the tagged frame, the valid rows, the quarantined rows, and three
+  counts.
+* Asking an engine without the capability for rows fails closed with a
+  `ConfigurationError`, before any data is read: by the loader, before the
+  engine is built, and again by an engine built by hand. Outputs are never
+  silently ignored. A rule that asks for rows where no data sink was given
+  is refused the same way.
+* Valid and quarantined rows partition the input. The three counts come from
+  one aggregation over the tagged frame, and nothing is written until
+  `input = valid + quarantined` holds; where it does not, the run is refused.
+* A row is quarantined by the rule that blocks a pipeline. `quarantine_on`
+  is `error` (the default) or `any`: a row that failed an error-level check
+  is quarantined; with `any`, a warning quarantines it too. A row that
+  failed only a warning is valid, and tagged.
+* The `valid` output holds the input's columns and nothing else. `tagged`
+  and `quarantine` hold the input's columns and the engine's own, so each
+  tagged row names the checks it failed.
+* Tagging, counting and writing happen in the engine and in the sink, at
+  scale. No raw row reaches the driver.
+* Evidence carries counts and a location, never row contents: no row, and
+  none of what the engine said about a row.
+* The data sink is not the evidence sink. Neither implements the other, and
+  an `OutcomeSink` is never asked for a row.
+
+== Configuration
+
+[source,hocon]
+----
+dqframework {
+  dqrules = [{
+    name = "orders"
+    engine = "dqx"
+    checks = [
+      { check = { function = "is_not_null", arguments = { column = "order_id" } } }
+      { name = "late", criticality = "warn"
+        check = { function = "regex_match", arguments = { column = "email", regex = ".+@.+" } } }
+    ]
+    rows = {
+      quarantine_on = "error"                 // "error" (default) | "any"
+      quarantine = { path = "s3://lake/quarantine/orders", format = "parquet" }
+      valid = { table = "silver.orders", mode = "append" }
+      tagged = { path = "s3://lake/tagged/orders", partition_by = ["ingest_date"] }
+    }
+  }]
+}
+----
+
+A destination is a `path` or a `table`, never both. With a `path`, `format`
+is `parquet` unless given (`csv`, `json`, `orc`, `avro` or `delta`). With a
+`table`, the format is the table's own. `mode` is `append` unless given
+(`overwrite`, `error`); `partition_by` and `options` are the writer's own.
+A path is absolute or a URI, a table is a validated name, and a partition
+column is a plain identifier.
 
 == Acceptance gates
 
 * G1 — For DQX, valid plus quarantined equals the input row count, and each
   tagged row names the checks it failed.
 * G2 — Requesting outputs from an engine without the capability fails closed
-  before any data is read.
+  before any data is read: by the loader, before the engine is built, and by
+  an engine built by hand; and so does asking for rows where no data sink
+  was given.
 * G3 — The data sink writes tagged, valid, and quarantined frames to the
   configured destinations, and nothing is written when no output is
   configured.
-* G4 — The evidence for a rule with outputs carries the valid and
+* G4 — The evidence for a rule with outputs carries the input, valid and
   quarantined counts and the destination, and no row contents.
+* G5 — The split partitions the input with Spark's ANSI mode on, where a
+  row with nothing against it does not compare as empty.
+* G6 — The capability is declared and never assumed: `dq-engines` shows it,
+  the conformance suite holds an engine that declares it to the partition,
+  and every built-in engine but DQX reports it as false.
+* G7 — A `rows` block that is malformed is reported by `dq-validate`, and
+  nothing is read for it.
 
 == Progress
 
@@ -63,5 +126,43 @@ many rows failed, but nothing can route those rows.
 * [ ] G2 — not started
 * [ ] G3 — not started
 * [ ] G4 — not started
+* [ ] G5 — not started
+* [ ] G6 — not started
+* [ ] G7 — not started
 
-Links: ADR-011; ADR-015; ADR-012; SPEC-013.
+[NOTE]
+====
+Amended 2026-11-28, before anything was built, with what was measured on
+Spark 3.5.9 and DQX 0.17.2.
+
+* *A clean row does not compare as empty.* DQX appends `_errors` and
+  `_warnings`, arrays of a struct that holds, among others, `name`,
+  `message` and `columns`; a row with nothing against it holds `null` in
+  both, not an empty array. Under the default session `size(null)` is -1,
+  so `size(_errors) > 0` is false for it. With `spark.sql.ansi.enabled` on,
+  `size(null)` is null: the quarantined side is still right, and the valid
+  side is *empty* -- `NOT (a OR b)` drops every clean row. Measured on a
+  frame of four rows: three quarantined and one valid by default, three and
+  none under ANSI. `coalesce(size(x), 0)` is right in both. G5 is new for
+  it, and the split is written with the coalesce.
+* *The counts come from one aggregation.* Two frames filtered two ways and
+  counted apart can disagree with each other; one `count` and two sums over
+  the tagged frame cannot. The identity is checked before anything is
+  written, and is what the conformance suite reads (G6).
+* *The kernel already had the tagged frame, and threw it away.* The DQX
+  engine applies DQX's checks for its evidence and keeps only the failure
+  rows. The hook takes the frame from there: the checks run once.
+* *A fourth flag breaks nothing.* The manifest has three flags and every
+  engine must state them; one added to the base class's defaults reaches
+  every engine as `False`, as the contract already promises ("a capability
+  added here later reaches every engine").
+* *The rule definition is open.* A `rows` key on a rule passes the
+  published schema today, and `dq-validate` would pass any shape under it.
+  It is judged in the stage that checks each engine's payload (G7).
+* *`quarantine_on` was not in the first draft.* It said "valid and
+  quarantined rows" and left a row that failed only a warning unplaced.
+  The gate policy already has the words for this split (ADR-013), so the
+  rows take them: `error`, or `any`.
+====
+
+Links: ADR-011; ADR-015; ADR-012; ADR-013; SPEC-013.
