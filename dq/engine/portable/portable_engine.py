@@ -28,7 +28,7 @@ from typing import Any, Dict, List
 from dq.compute_support import adapter_named
 from dq.engine.checkspec import build_result, normalize_criticality
 from dq.engine.dq_engine import DQEngine
-from dq.exceptions import ConfigurationError
+from dq.portable_config import plan_of
 
 logger = logging.getLogger(__name__)
 
@@ -53,34 +53,15 @@ class PortableEngine(DQEngine):
         list of legacy constraint dicts. Optional: ``adapter``, the name of
         the compute that will run the plan -- ``spark`` unless given.
 
-        The frame is not looked at here, so a bad payload, an unknown
-        adapter included, is refused before any data is read.
+        What the payload must hold is :func:`dq.portable_config.plan_of`'s
+        to judge, here and in ``dq-validate`` alike. The frame is not looked
+        at here, so a bad payload, an unknown adapter included, is refused
+        before any data is read.
         """
-        from dq.plan import DatasetRef
-        from dq.portable_config import translate_plan
-
-        dataset = self._config.get("dataset", None)
-        sha = self._config.get("snapshot_sha256", None)
-        if (
-            not isinstance(dataset, str)
-            or not dataset.strip()
-            or not isinstance(sha, str)
-            or not sha.strip()
-        ):
-            raise ConfigurationError(
-                "portable engine requires 'dataset' and a caller-certified "
-                "'snapshot_sha256' (64 hex chars) alongside 'plan'; the "
-                "digest is never auto-derived"
-            )
-        checks = self._config.get("plan", None)
-        if not isinstance(checks, list) or not checks:
-            raise ConfigurationError(
-                "portable engine requires a non-empty 'plan' list of "
-                "constraint dicts"
-            )
+        dataset, plan = plan_of(self._config)
         self._adapter = adapter_named(self._config.get("adapter", "spark"))
         self._dataset_name = dataset
-        return translate_plan(checks, DatasetRef(dataset, sha))
+        return plan
 
     def _execute(self, dataframe, prepared) -> List[Dict[str, Any]]:
         """Execute the plan on the rule's adapter and flatten to legacy dicts.

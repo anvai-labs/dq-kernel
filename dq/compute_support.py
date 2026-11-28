@@ -73,6 +73,29 @@ ADAPTER_MODULES = {
 }
 
 
+def adapter_name(named: Any) -> str:
+    """Return ``named`` as the name of a portable adapter, or refuse it.
+
+    What :func:`adapter_named` judges before it imports anything: a validator
+    that must import no compute library asks this.
+
+    Args:
+        named: An adapter's name, as a rule's ``adapter`` key gives it.
+
+    Returns:
+        The name.
+
+    Raises:
+        ConfigurationError: When no adapter has that name.
+    """
+    if not isinstance(named, str) or named not in ADAPTER_MODULES:
+        raise ConfigurationError(
+            f"adapter {named!r} is not a portable adapter; choose one of "
+            f"{sorted(ADAPTER_MODULES)}"
+        )
+    return named
+
+
 def adapter_named(name: Any):
     """Return the module that executes plans for the adapter called ``name``.
 
@@ -86,13 +109,7 @@ def adapter_named(name: Any):
         ConfigurationError: When no adapter has that name. Nothing has been
             read when it is raised, so a rule can be refused before its data.
     """
-    module = ADAPTER_MODULES.get(name) if isinstance(name, str) else None
-    if module is None:
-        raise ConfigurationError(
-            f"adapter {name!r} is not a portable adapter; choose one of "
-            f"{sorted(ADAPTER_MODULES)}"
-        )
-    return importlib.import_module(module)
+    return importlib.import_module(ADAPTER_MODULES[adapter_name(name)])
 
 
 @dataclass(frozen=True)

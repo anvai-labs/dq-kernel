@@ -553,6 +553,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`dq-validate` translates a portable rule's plan as its engine will read
+  it.** It did not, so it accepted a plan the engine refuses at run time:
+  `examples/durable_evidence.conf` had validated since it was written and
+  could not run, its size check being in a form the portable engine refuses.
+  One function, `dq.portable_config.plan_of`, now judges a portable rule's
+  payload for the engine and for the validator alike, and the validator
+  reports the engine's own words before any engine is loaded. An adapter's
+  name is judged without importing it. Every checked-in example that names
+  the portable engine is translated by a test
 - **An engine that cannot run here says so, the same way, everywhere**
   (SPEC-011). `dq-engines` crashed with a traceback on a machine with pydeequ
   installed and no `SPARK_VERSION` set -- asking whether a library is

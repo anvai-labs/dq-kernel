@@ -29,6 +29,7 @@ from dq.engine.registry import (
 )
 from dq.exceptions import ConfigurationError
 from dq.policy import policy_problems
+from dq.portable_config import plan_of
 from dq.schema import rule_pack_schema_errors
 from dq.utils.config_utils import config_format, load_config
 
@@ -93,11 +94,31 @@ def _engine_payload_errors(pack: RulePack) -> List[str]:
             # A column is asked for by a plain name, wherever the engine's
             # payload names one (SPEC-025).
             spec = find_spec(engine_key)
-            if spec is not None:
-                errors.extend(
-                    column_name_problems(spec, rule.definition, f"Rule {rule.index}: ")
-                )
+            named = (
+                column_name_problems(spec, rule.definition, f"Rule {rule.index}: ")
+                if spec is not None
+                else []
+            )
+            errors.extend(named)
+            # The translator refuses such a name in words of its own: one
+            # problem, one message.
+            if engine_key == "portable" and not named:
+                errors.extend(_plan_errors(rule))
     return errors
+
+
+def _plan_errors(rule) -> List[str]:
+    """Report what the portable engine refuses when it is loaded.
+
+    Its plan is translated here, with nothing imported for it but the
+    translator: what a run refuses is a problem ``dq-validate`` reports. A
+    checked-in example once validated and could not run.
+    """
+    try:
+        plan_of(rule.definition)
+    except ConfigurationError as error:
+        return [f"Rule {rule.index}: {error}"]
+    return []
 
 
 def _is_document(payload) -> bool:
@@ -122,9 +143,9 @@ def validate_config_document(
 
     Validation proceeds in stages -- syntax, the envelope against the
     schema, the shape of each rule, then each built-in engine's payload,
-    the names it gives a column among them (SPEC-025), then the pack's
-    policies (SPEC-020) -- and reports every problem of the first failing
-    stage.
+    the names it gives a column among them (SPEC-025), a portable rule's
+    plan as its engine will translate it, then the pack's policies
+    (SPEC-020) -- and reports every problem of the first failing stage.
 
     Returns:
         The :class:`ConfigValidation`; ``errors`` is empty when the pack is

@@ -1127,7 +1127,8 @@ dq-suggest orders.profile.json --engine deequ --output orders.deequ.conf
 `dq-kernel` creates a Spark session, runs the configured checks, prints a summary, and exits
 with 0 when the quality gate passed, 1 when it failed (or the run errored), or 2 when the
 configuration is invalid or a dependency is missing. `dq-validate` validates required local
-configuration structure without running Spark checks. Built-in engines use engine-specific
+configuration structure without running Spark checks -- a portable rule's plan included, translated
+as its engine will read it, so a pack the engine cannot run fails validation. Built-in engines use engine-specific
 payloads: Deequ/businessrules use `checks`, schema validation uses `schema`, Great Expectations
 uses `expectations`, DQDL uses `ruleset`, DQX uses `checks`, and the portable engine uses `plan`.
 Every checked-in example is validated in CI.
