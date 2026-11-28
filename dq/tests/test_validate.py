@@ -132,7 +132,7 @@ def test_validate_config_accepts_executable_local_rule_set(tmp_path):
         ("dqdl", 'ruleset = "Rules=[RowCount >= 1]"'),
         (
             "portable",
-            'plan = [{ constraint = "isComplete", column = "id" }], '
+            'plan = [{ constraint = "isComplete", constraint_name = "ids", column = "id" }], '
             'dataset = "snap", snapshot_sha256 = "' + "a" * 64 + '"',
         ),
         ("schemavalidation", "schema = { id = { datatype = long } }"),
@@ -345,3 +345,126 @@ def test_main_reports_valid_and_invalid_configs(tmp_path, capsys):
         assert validate_module.main() == 1
     out = capsys.readouterr().out
     assert "is invalid" in out
+
+
+# ------------------------------------------ what the portable engine would refuse
+
+DIGEST = "a" * 64
+
+
+def a_portable_rule(plan, **rest) -> str:
+    """Return a rule pack with one portable rule whose ``plan`` is the one
+    check ``plan`` spells, and the rest of the rule ``rest``."""
+    said = "".join(f", {key} = {value}" for key, value in rest.items())
+    head = "dqframework { dqrules = [{ engine = portable, dataset = orders, "
+    tail = '", plan = [{ ' + plan + " }]" + said + " }] }"
+    return head + 'snapshot_sha256 = "' + DIGEST + tail
+
+
+@pytest.mark.parametrize(
+    ("plan", "rest", "refused"),
+    [
+        (
+            "constraint = isComplete, column = id",
+            {},
+            "requires a string alias or constraint_name",
+        ),
+        (
+            "constraint = hasSize, constraint_name = rows, min = 1",
+            {},
+            "requires a single-comparison lambda assertion",
+        ),
+        (
+            "constraint = hasSize, constraint_name = rows, "
+            'assertion = "lambda size: size >= 1"',
+            {"adapter": '"nosuch"'},
+            "adapter 'nosuch' is not a portable adapter",
+        ),
+        ("constraint = isNonEmpty, constraint_name = x", {}, "cannot be translated"),
+    ],
+    ids=[
+        "no-name",
+        "a-size-with-a-min",
+        "an-unknown-adapter",
+        "an-unsupported-constraint",
+    ],
+)
+def test_dq_validate_reports_what_the_portable_engine_refuses(
+    tmp_path, plan, rest, refused
+):
+    """An example once validated and could not run: the validator did not
+    translate a portable plan, so a size check written in a form the engine
+    refuses passed it. The engine's own words are the problem reported."""
+    path = write_config(tmp_path, a_portable_rule(plan, **rest))
+    checked = validate_config_document(str(path), report=False)
+    assert not checked.valid
+    assert any(
+        refused in error and error.startswith("Rule 0: ") for error in checked.errors
+    ), checked.errors
+
+
+def test_what_dq_validate_accepts_of_a_portable_rule_its_engine_can_load(tmp_path):
+    """The control, run both ways: the same payload, translated by the
+    validator and loaded by the engine, agrees."""
+    from dq.engine.portable.portable_engine import PortableEngine
+    from dq.exceptions import ConfigurationError
+    from dq.portable_config import plan_of
+    from dq.utils.config_utils import load_config
+
+    path = write_config(
+        tmp_path,
+        a_portable_rule(
+            "constraint = hasSize, constraint_name = rows, "
+            'assertion = "lambda size: size >= 1", level = Warning',
+        ),
+    )
+    assert validate_config_document(str(path), report=False).valid
+    definition = load_config(str(path))["dqframework"]["dqrules"][0]
+    (rule,) = plan_of(definition)[1].rules
+    engine = PortableEngine(definition)
+    engine._adapter = (
+        None  # the plan is the engine's to build; the adapter is not asked here
+    )
+    assert engine._prepare(None).rules == (rule,)
+
+    broken = write_config(
+        tmp_path,
+        a_portable_rule("constraint = hasSize, constraint_name = rows, min = 1"),
+    )
+    definition = load_config(str(broken))["dqframework"]["dqrules"][0]
+    with pytest.raises(ConfigurationError, match="single-comparison lambda assertion"):
+        plan_of(definition)
+
+
+def test_every_checked_in_portable_rule_is_one_its_engine_can_translate():
+    """Each example that names the portable engine, translated as its engine
+    will translate it: an example is a pack that runs."""
+    from dq.config import parse_rule_pack
+    from dq.portable_config import plan_of
+    from dq.utils.config_utils import load_config
+
+    portable = [
+        path
+        for path in sorted(Path("examples").rglob("*.conf"))
+        if "portable" in path.read_text(encoding="utf-8")
+    ]
+    assert portable  # at least the three that document the engine
+    translated = 0
+    for path in portable:
+        for rule in parse_rule_pack(load_config(str(path))).rules:
+            if rule.engine == "portable":
+                plan_of(rule.definition)
+                translated += 1
+    assert translated >= 4
+
+
+def test_an_adapter_s_name_is_judged_without_importing_it():
+    """A validator imports no compute library: the name is judged on its own."""
+    from dq.compute_support import ADAPTER_MODULES, adapter_name
+    from dq.exceptions import ConfigurationError
+
+    assert adapter_name("arrow") == "arrow"
+    assert sorted(ADAPTER_MODULES) == ["arrow", "spark", "sql"]
+    for not_a_name in (None, "nosuch", 1, ""):
+        with pytest.raises(ConfigurationError, match="is not a portable adapter"):
+            adapter_name(not_a_name)

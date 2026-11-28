@@ -44,14 +44,24 @@ the evidence store refused an unsafe write; `HarvestError` is a
 
 == dq/portable_config.py
 
-*Content:* 26 `ConfigurationError` sites.
+The portable translator, and `plan_of`: one judge of what a portable rule's
+payload must hold (ADR-002, ADR-010).
 
-* Cause: legacy checks outside the translatable subset, malformed fields,
-  or disabled/missing bounds.
-* Fix: restrict the check to `isComplete`, single-comparison
+*Content:* 28 `ConfigurationError` sites.
+
+* Cause: a portable rule lacks `dataset` or a caller-certified
+  `snapshot_sha256`, its `plan` is missing or empty, or it names no portable
+  `adapter`. Or its checks are outside the translatable subset, a field is
+  malformed, or a bound is missing: a size or a completeness threshold not
+  written as a one-argument lambda (`assertion = "lambda size: size >= 1"`),
+  or a check with no `constraint_name`.
+* Fix: name the dataset and its digest, give a non-empty `plan`, and write
+  each check as the engine reads it -- `isComplete`, single-comparison
   `hasCompleteness`, integer-comparison `hasSize`, `DistinctnessByGroup`,
-  `isNonNegative`, or `isInRange`; anything else stays on the legacy engine
-  path.
+  `isNonNegative`, or `isInRange`; anything else stays on its legacy engine
+  path. `dq-validate` reports every one of these before any engine is
+  loaded, in the engine's own words: an example once validated and could
+  not run.
 
 == dq/outcomes.py
 
@@ -161,7 +171,9 @@ What every compute adapter shares (ADR-010, ADR-014): the order of a plan's
 execution, resolving a column by exact name, and converting a bound to an
 exact fraction.
 
-* Cause: a portable rule names an `adapter` that does not exist; bindings do
+* Cause: a portable rule names an `adapter` that does not exist -- judged
+  by name alone, so that `dq-validate` reports it without importing any
+  compute; bindings do
   not exactly match the plan's datasets (a dataset is missing, or a binding
   names one the plan does not require); `execute_envelope` is handed a bare
   plan instead of a `RulesetEnvelope`; a plan names a column that the
@@ -465,16 +477,6 @@ The engine contract's template method: capability guard before any work.
   `dqframework.repository` block for that rule or pick a
   persistence-capable engine; refusing is load-bearing so evidence
   requests are never silently dropped.
-
-== dq/engine/portable/portable_engine.py
-
-Portable-kernel engine payload validation (the plugin path into the kernel).
-
-* `ConfigurationError` -- the rule lacks `dataset` or a caller-certified
-  `snapshot_sha256` (64 hex chars; the digest is never auto-derived), the
-  `plan` list is missing or empty, or a constraint is outside the
-  translatable subset (the translator's own fail-closed error names the
-  supported set). Keep untranslatable rules on their legacy engine path.
 
 == dq/gate.py
 

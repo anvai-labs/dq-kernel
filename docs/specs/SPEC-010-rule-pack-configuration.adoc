@@ -2,7 +2,7 @@
 :toc:
 :sectlinks.
 
-Status: Verified — CI run 45519809624 green on PR #59; a defect in G1's promise was fixed on 2026-11-28, and verified in its own run +
+Status: Verified — CI run 45519809624 green on PR #59; two defects found after verification were fixed on 2026-11-28, in G1's promise and in G3's, and each verified in its own run +
 Date: 2026-11-24 +
 Driven by: ADR-001, SPEC-004 +
 Milestone: M1 +
@@ -110,6 +110,18 @@ Amended 2026-11-24, during implementation, from what the code and pyhocon
   quote, a double quote at an edge -- is refused rather than misread.
   Measured by `dq/tests/test_config_loader.py::test_a_key_is_one_key_in_every_format`
   and `dq/tests/test_pandera.py::test_g5_a_column_label_with_a_dot_in_it_is_read_as_written`.
+* *Fixed 2026-11-28, after verification: what a run refuses, `dq-validate`
+  reports.* The validator did not translate a portable rule's plan, so it
+  accepted a plan the portable engine refuses when it is loaded. One
+  checked-in example, `durable_evidence.conf`, had validated since it was
+  written and could not run: its size check was in a form the engine
+  refuses. One function (`dq.portable_config.plan_of`) now judges the
+  payload for the engine and for the validator alike, with nothing imported
+  for it but the translator, and the validator reports the engine's own
+  words in the stage that checks each engine's payload. A misnamed column
+  is still reported once, in the kernel's one message (SPEC-025). Measured
+  by `dq/tests/test_validate.py::test_dq_validate_reports_what_the_portable_engine_refuses`
+  and `::test_every_checked_in_portable_rule_is_one_its_engine_can_translate`.
 ====
 
 Links: ADR-001; ADR-012; SPEC-004; SPEC-011.

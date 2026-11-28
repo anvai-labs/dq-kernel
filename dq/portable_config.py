@@ -19,6 +19,7 @@ import ast
 from collections.abc import Iterable, Mapping
 from decimal import Decimal
 
+from dq.compute_support import adapter_name
 from dq.exceptions import ConfigurationError
 from dq.plan import (
     ColumnRef,
@@ -52,6 +53,48 @@ _COMPARISONS = {
 }
 _LEVELS = {"Error": Severity.ERROR, "Warning": Severity.WARNING}
 _COMPARISON_NAMES = ("ge", "gt", "le", "lt", "eq")
+
+
+def plan_of(definition: Mapping) -> tuple[str, ExecutionPlan]:
+    """Return the dataset's logical name and the plan a portable rule translates to.
+
+    The payload is ``dataset``, the caller-certified ``snapshot_sha256``, a
+    non-empty ``plan``, and optionally ``adapter``. The portable engine calls
+    this when it is loaded, and ``dq-validate`` calls it before any engine
+    is, so what a run refuses is a problem ``dq-validate`` reports: an
+    example once validated and could not run. Which adapter will run the
+    plan is judged by name here and imported by the engine alone -- nothing
+    here needs a compute library.
+
+    Args:
+        definition: The rule's own mapping.
+
+    Returns:
+        The dataset's logical name, and the plan.
+
+    Raises:
+        ConfigurationError: Naming the key or the check that is wrong.
+    """
+    dataset = definition.get("dataset", None)
+    digest = definition.get("snapshot_sha256", None)
+    if (
+        not isinstance(dataset, str)
+        or not dataset.strip()
+        or not isinstance(digest, str)
+        or not digest.strip()
+    ):
+        raise ConfigurationError(
+            "portable engine requires 'dataset' and a caller-certified "
+            "'snapshot_sha256' (64 hex chars) alongside 'plan'; the "
+            "digest is never auto-derived"
+        )
+    checks = definition.get("plan", None)
+    if not isinstance(checks, list) or not checks:
+        raise ConfigurationError(
+            "portable engine requires a non-empty 'plan' list of constraint dicts"
+        )
+    adapter_name(definition.get("adapter", "spark"))
+    return dataset, translate_plan(checks, DatasetRef(dataset, digest))
 
 
 def translate_plan(checks, dataset: DatasetRef) -> ExecutionPlan:
