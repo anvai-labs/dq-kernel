@@ -20,6 +20,13 @@ missing file, a malformed URL -- fails at once, on the first attempt.
 The arguments after ``--`` are lychee's own, after the path of its binary.
 Give it no ``--format`` and no ``--output``: the check has lychee write a
 report of its own to read, and prints what lychee printed.
+
+What waits between attempts is ``main``'s ``sleep`` argument, and a test
+hands in its own. It does not patch the clock's ``sleep``: a patch of
+``time.sleep`` is a patch for every thread in the process, and a Spark
+session has one that sleeps on it -- py4j's finalizer, whenever its queue
+is empty. A test of this check did patch it, and on CI the whole suite
+hung (SPEC-009).
 """
 
 from __future__ import annotations
@@ -118,7 +125,15 @@ def run(lychee: str, arguments: List[str], report: Path):
     )
 
 
-def main(argv=None) -> int:
+def main(argv=None, sleep=time.sleep) -> int:
+    """Check the links as ``argv`` asks; return the command's exit code.
+
+    Args:
+        argv: The command line, without the program's name.
+        sleep: What waits between attempts, for as many seconds as it is
+            given. A test hands in its own, and so leaves the clock alone
+            for every other thread in the process.
+    """
     parser = argparse.ArgumentParser(
         description="Check the links again while only the remote's failures remain."
     )
@@ -163,7 +178,7 @@ def main(argv=None) -> int:
                     f"{len(mended)} link(s) failed for a reason a retry can mend: "
                     f"trying again in {args.wait}s (attempt {attempt} of {args.attempts})"
                 )
-                time.sleep(args.wait)
+                sleep(args.wait)
     for line in mended:
         print(f"problem: still failing after {args.attempts} attempts: {line}")
     return BROKEN
