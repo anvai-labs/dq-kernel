@@ -358,4 +358,26 @@ the lanes.
   until the next one is tagged.
 ====
 
+[NOTE]
+====
+Amended 2026-11-29, later: a line of the release pipeline that no test ran.
+
+* Two steps of `release.yml` take the version out of `pyproject.toml` to
+  name a file by it: the SBOM, and the provenance bundle. Neither line was
+  run by any test. A key that moved would have been a failed tag, not a
+  red pull request. It was found by reading the pipeline while measuring
+  a move of the package's declaration to the standard `[project]` table --
+  a move that is not made here: the tool that writes the SBOM reads the
+  Poetry table alone.
+* *Held by* `dq/tests/test_release_workflow_contract.py`: every line of
+  the workflow that reads the file is run as the pipeline runs it, on the
+  file as it is, and must print the version the file declares. The table
+  the file declares it in is not what is under test and is not written
+  into the contract, so the same contract holds before and after such a
+  move.
+* Either line put on a key the file does not have, one removed, one left
+  reading a key that is not there: each fails it, on the layout the file
+  has and on the other.
+====
+
 Links: ADR-009; ADR-012; SPEC-008; SPEC-003.
