@@ -104,9 +104,9 @@ a command, or an observed CI run is not a gate.
 | SPEC-003
 | link:specs/SPEC-003-release-signing-sbom.adoc[Release signing, SBOM, and provenance]
 | M5
-| In Progress
-| 1/3
-| built; its own runs on pull request #88 (46250150703, 46250163681) hold gate G2; G1 and G3 wait for a tag
+| Verified
+| 3/3
+| release run 46256991696 green on tag `v0.4.0`, on its first attempt: built, attested, signed and checked, published, and checked again on what PyPI and the release serve; the documented commands were then run by hand against the published release
 
 | SPEC-004
 | link:specs/SPEC-004-error-catalog-and-quickstart.adoc[Error catalog, quickstart, and compatibility matrix]
@@ -273,7 +273,7 @@ a command, or an observed CI run is not a gate.
 * M2: 3/3 specs verified; 13/13 acceptance gates met
 * M3: 3/4 specs verified; 17/22 acceptance gates met
 * M4: 4/4 specs verified; 27/27 acceptance gates met
-* M5: 0/3 specs verified; 1/10 acceptance gates met
+* M5: 1/3 specs verified; 3/10 acceptance gates met
 * Shipped: 3/3 specs verified; 7/7 acceptance gates met
 * No milestone: 0/1 specs verified; 0/3 acceptance gates met
 // roadmap:summary-end

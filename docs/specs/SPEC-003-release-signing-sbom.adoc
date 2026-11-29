@@ -2,7 +2,7 @@
 :toc:
 :sectlinks.
 
-Status: In Progress — built; its own runs on pull request #88 (46250150703, 46250163681) hold gate G2; G1 and G3 wait for a tag +
+Status: Verified — release run 46256991696 green on tag `v0.4.0`, on its first attempt: built, attested, signed and checked, published, and checked again on what PyPI and the release serve; the documented commands were then run by hand against the published release +
 Date: 2026-09-21 +
 Driven by: TD-PROD-1, ADR-007 (MVP-1); satisfies AWS Marketplace security-
   review expectations (vuln-free artifacts, supply-chain attestations) +
@@ -162,8 +162,13 @@ verify again.
 
 == Progress
 
-* [ ] G1 — needs a tag: on a pull request the pipeline builds, attests, signs
-  and checks (runs 46250150703 and 46250163681), and publishes nothing
+* [x] G1 — evidence: release run 46256991696 on tag `v0.4.0` — its `build`
+  job attested the wheel, the sdist and the SBOM as one, signed each, and
+  checked all of it under `…/release.yml@refs/tags/v0.4.0`, with a changed
+  copy of each refused; and the documented commands, run by hand afterwards
+  against the published release, answered `OK` for both files on PyPI and
+  verified each asset's signature and provenance;
+  `dq/tests/test_check_release.py::test_the_documented_commands_are_what_the_release_they_name_ran`
 * [x] G2 — evidence: the negative test's own lines in runs 46250150703 and
   46250163681 of `release.yml` on pull request #88 — for each of the wheel,
   the sdist and the SBOM, a copy with one byte appended and the file's real
@@ -172,7 +177,14 @@ verify again.
   `dq/tests/test_check_release.py::test_the_negative_test_fails_when_a_changed_copy_is_refused_as_a_usage_error`,
   `dq/tests/test_check_release.py::test_the_changed_copy_carries_the_real_signature_beside_it`,
   `dq/tests/test_check_release.py::test_the_negative_test_fails_when_a_changed_copy_passes`
-* [ ] G3 — `verify-pypi` and `verify-release` are built, and run on a tag alone
+* [x] G3 — evidence: the same run's `verify-pypi` job, where
+  `pypi-attestations verify pypi` passed for what was built and for what
+  `pip` would install, PyPI named `release.yml` in `pypi` as the publisher,
+  and a changed copy of each file was refused; and its `verify-release` job,
+  where the assets were downloaded again and checked with the attached
+  provenance bundle;
+  `dq/tests/test_check_release.py::test_what_pypi_holds_is_checked_three_ways`,
+  `dq/tests/test_release_workflow_contract.py::test_the_release_s_assets_are_downloaded_and_checked_again`
 
 Links: TD-PROD-1; ADR-007; SPEC-024.
 
@@ -400,6 +412,35 @@ The pipeline's first real runs: 46250150703 and 46250163681, on pull request
   version's section do: the tests had no case of a changelog that notes
   another version and not this one, which is exactly that state of `main`.
   There is one now, and it is caught.
+====
+
+[NOTE]
+====
+The release run: 46256991696, on tag `v0.4.0`, green on its first attempt,
+3 minutes and 54 seconds from the first job to the last.
+
+* `tools` took 21 seconds; `build`, 1 minute and 32; `publish-pypi`, 36;
+  `verify-pypi`, 31; `github-release`, 13; `verify-release`, 24.
+* An annotated tag is safe. `v0.2.0` is one, and the run it started carried
+  the tagged commit, not the tag object: the run's SHA is the commit that is
+  checked out and attested, so the check's `--source-digest` agrees with the
+  attestation. `v0.4.0`'s run carried `e68316d`, likewise.
+* The wheel is `7e732433…`, the sdist `35e5b2bb…`: the digests of the wheel
+  and the sdist built on macOS from the same commit, before the tag was
+  pushed. Rebuilt here from the tag, they are the same bytes as shipped.
+* PyPI did not have the sdist the moment after the upload. In `verify-pypi`
+  the wheel answered at once and the sdist was `Could not find the artifact
+  'dq_kernel-0.4.0.tar.gz' on PyPI` on the first attempt, and `OK` on the
+  second: the reason each question is tried again. Without it the run would
+  have been red after the package was published.
+* The publishing action made a publish attestation for each file, over the
+  same two digests, and the release carries seven assets: the wheel, the
+  sdist, the SBOM, a signature for each, and the provenance bundle.
+* The notes were written as designed, and GitHub appended its list of merged
+  pull requests below them.
+* Run by hand afterwards, outside the workflow: the notes' PyPI commands
+  answered `OK` for both files; the assets, downloaded into one directory,
+  verified for signature and for provenance from the attached bundle.
 ====
 
 == Decisions
