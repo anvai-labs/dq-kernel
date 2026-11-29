@@ -145,6 +145,8 @@ The suite writes nothing. An engine that declares `row_outcomes` must report one
 
 A subclass states only what differs from its parent. An invalid manifest -- an unknown key, a misspelled level, a non-boolean flag -- fails at the definition, not at first use.
 
+A run key is given to an engine when it is built, and the engine stamps its artifacts with it. The framework may call one engine for many frames: a streaming callback keeps one for a whole stream and calls `for_run(key)` before each batch (SPEC-022). Whatever the engine caches on itself must not depend on the rows of the frame it saw first -- what it holds for one frame, it writes again on the next, in `_execute`.
+
 [[sorting-rows]]
 === Sorting rows
 

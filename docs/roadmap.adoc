@@ -237,9 +237,9 @@ a command, or an observed CI run is not a gate.
 | SPEC-022
 | link:specs/SPEC-022-streaming-validation.adoc[Streaming validation]
 | M4
-| Accepted
-| 0/4
-| 
+| Verified
+| 8/8
+| CI run 46181054090 green on PR #85 on its second attempt: 3164 passed on 3.13 with 96.85% line / 95.63% branch and 75 changed lines at 100%, and 3185 on 3.12. The first attempt hung in the 3.13 lane at a test of the link check, which patches the clock every thread sleeps on (written below, and found to be older than this spec); it was run again
 
 | SPEC-023
 | link:specs/SPEC-023-pipeline-expectation-compiler.adoc[Pipeline-expectation compiler]
@@ -272,7 +272,7 @@ a command, or an observed CI run is not a gate.
 * M1: 5/5 specs verified; 27/27 acceptance gates met
 * M2: 3/3 specs verified; 13/13 acceptance gates met
 * M3: 3/4 specs verified; 17/22 acceptance gates met
-* M4: 3/4 specs verified; 19/23 acceptance gates met
+* M4: 4/4 specs verified; 27/27 acceptance gates met
 * M5: 0/3 specs verified; 0/9 acceptance gates met
 * Shipped: 3/3 specs verified; 7/7 acceptance gates met
 * No milestone: 0/1 specs verified; 0/3 acceptance gates met

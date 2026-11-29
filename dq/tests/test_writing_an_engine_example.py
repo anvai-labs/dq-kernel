@@ -142,6 +142,12 @@ def test_the_guide_documents_every_capability_key_and_hook():
     text = GUIDE.read_text(encoding="utf-8")
     for key in CAPABILITY_KEYS:
         assert f"`{key}`" in text, f"the guide does not document the {key!r} capability"
-    for hook in ("_prepare", "_execute", "_persist_outcomes", "_row_outcomes"):
+    for hook in (
+        "_prepare",
+        "_execute",
+        "_persist_outcomes",
+        "_row_outcomes",
+        "for_run",
+    ):
         assert hook in text, f"the guide does not mention {hook!r}"
     assert "[[sorting-rows]]" in text, "the guide does not show how to sort rows"

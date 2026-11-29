@@ -279,7 +279,9 @@ Amended 2026-11-28, after a stream refused its callback (SPEC-022).
   -- in the close of a connection that its reader was still reading. A
   server that listens is kept and told; one already shut down is replaced.
 * `dq.spark_callbacks.ensure_the_jvm_can_call_python` is called where the kernel
-  hands pydeequ a function. Measured by `dq/tests/test_deequ_session.py`
+  hands pydeequ a function, and by `dq.streaming.per_batch` (SPEC-022) when
+  a stream's callback is made, for a session something else left untold.
+  Measured by `dq/tests/test_deequ_session.py`
   -- a job in a process of its own: its rule's assertion evaluated, the
   JVM told, a stream's callback reached, and the process ended; and each
   engine handing a function over only after the session was made whole --

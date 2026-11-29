@@ -19,6 +19,7 @@ This directory contains example configurations and scripts demonstrating how to 
 - `durable_evidence.conf` - Evidence kept in a SQL database (ADR-006, SPEC-007): the durable sink under `repository`, with the database location read from the environment
 - `history_policies.conf` - History and trend policies (SPEC-020): `freshness`, `volume_change`, `new_failure` and `outlier`, judged by what each run left in the durable sink. The first run has no history and passes; the second is judged by the first
 - `dqx_row_outcomes.conf` - Row outcomes (SPEC-021): a DQX rule sorts its frame into valid, quarantined and tagged rows and writes each where its `rows` block says (needs the `dqx` extra; Python <3.13 only)
+- `streaming_validation.conf` - Streaming validation (SPEC-022): the pack `dq.streaming.per_batch` runs on every micro-batch of a stream. The Python side is in the pack's own comments
 - `overlays/` - Per-environment overlays: `prod.conf` includes `base.conf` and overrides keys; environment values arrive through `${?VAR}`
 - `unity_catalog.conf` - Configuration using Databricks Unity Catalog
 - `glue_catalog.conf` - Configuration using AWS Glue Data Catalog

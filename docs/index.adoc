@@ -892,6 +892,78 @@ is a counts/v1 plan over `id`, `score` and `amount`.
 xref:compute-engines.adoc[Compute engines beyond Spark] lists the routes, what is done to a
 column before it is measured, and what is refused.
 
+[[streaming-validation]]
+== Validating a stream
+
+A Structured Streaming job can run a rule pack on every micro-batch. The callback
+`dq.streaming.per_batch` returns is handed to `foreachBatch`; for each batch that carries rows it
+runs the one run core (ADR-014), so a batch is judged, evidenced, gated and announced exactly as a
+batch run is. `examples/streaming_validation.conf` is a pack for one.
+
+[source,python]
+----
+from dq.streaming import per_batch
+from dq.utils.config_utils import load_config
+
+callback = per_batch(
+    load_config("examples/streaming_validation.conf"),
+    job_id=spark.sparkContext.applicationId,
+    stream="orders-landing",
+    on_failure="raise",       # "log" (default): say so, and the stream goes on
+)
+
+query = (
+    spark.readStream.format("parquet").schema("order_id long, email string")
+    .load(landing)
+    .writeStream.option("checkpointLocation", checkpoint)
+    .trigger(processingTime="1 minute")
+    .foreachBatch(callback)
+    .start()
+)
+----
+
+What the callback does with a batch:
+
+* *A batch with no rows is not judged:* nothing runs and nothing is recorded. It is not data, and a
+record saying "passed" about no data would be untrue. (`skip_empty=False` judges it.)
+* *Every other batch is one run,* under a key of its own -- its time, never an earlier batch's. A sink
+that keeps a run's record stores the stream's name and the batch's number with it, which is what makes
+a batch's evidence addressable: `WHERE identity->'streaming'->>'batch_id' = '42'` in `dq.runs`. A batch
+reprocessed after a restart is a new run under a new key, and its record says which batch it is.
+* *The pack's gate policy decides each batch* (xref:#gate-policy[Gate policy]), and a failed gate is
+dealt with by the policy you name: `on_failure = "log"` (the default) logs the batch, its run and the
+checks that block, and the stream goes on; `"raise"` raises after that batch's evidence is committed,
+which stops the stream.
+* *A batch that could not be judged stops the stream* under either policy: an engine or a sink
+raised, the batch left no evidence, and going on would say nothing about data that was not checked.
+* *Everything the run core does reaches each batch:* history policies
+(xref:#history-and-trend-policies[History and trend policies]) read the batches before them, and row
+outputs (xref:#row-outcomes[Row outcomes]) are written per batch.
+* *The callback can be called:* the JVM calls it on a thread of its own. When the callback is made,
+the JVM is told where Python listens, whoever started the session's callback server -- pydeequ
+starts one, for every assertion, and never tells the JVM, after which a stream's callback is
+refused with `Error while obtaining a new communication channel`.
+* *Engines are built once,* when the callback is made, and restamped with each batch's run key
+(`DQEngine.for_run`): an engine that caches its vendor's context builds it once. What the callback
+needs of the pack is judged then too, so a pack that cannot run on a batch is refused before the query
+starts, not at its first batch.
+* *Nothing stays on the driver between batches:* the callback keeps no frame and no outcome once it
+has returned. Give the stream a repository in its pack, or an observer or a notifier: a stream has no
+caller to return outcomes to, and `per_batch` refuses a pack whose results would go nowhere.
+
+Three things to know about the stream itself, measured on Spark 3.5:
+
+* A file stream reads the files in its path and in directories shaped like a partition
+(`day=2026-11-28`), and nothing else. A path that holds Spark writers' output directories yields no
+batch and no word: give the path the files are in, or `recursiveFileLookup=true`.
+* `foreachBatch` gives its callback the batch and its number, which starts at 0 and goes on across a
+restart from the stream's checkpoint; without one it starts again at 0.
+* A callback that raises fails the stream: `awaitTermination()` raises `StreamingQueryException`, and
+the batches before it ran.
+
+Streams sharing a database name a namespace each in their repository: a run's key is a time, and two
+streams can start a batch in the same millisecond.
+
 [[importing-evidence]]
 == Importing evidence
 

@@ -49,6 +49,7 @@ import logging
 import time
 from contextlib import nullcontext
 from dataclasses import dataclass
+from collections.abc import Mapping
 from typing import Any, Callable, Optional, Sequence
 
 from dq.config import RuleRef
@@ -110,6 +111,7 @@ def run_rules(
     policies: Sequence[Policy] = (),
     history: Optional[HistoryStore] = None,
     data_sink: Optional[DataFrameSink] = None,
+    identity: Optional[Mapping[str, Any]] = None,
 ) -> RunResult:
     """Apply every rule, judge the pack's policies and decide the gate: one run.
 
@@ -139,6 +141,11 @@ def run_rules(
         data_sink: Where a rule that asks for rows has them written
             (SPEC-021); ``None`` where the run writes no rows. It is the
             data plane, and is never the evidence sink.
+        identity: What a sink that keeps a run's record stores with it
+            (ADR-006), as a mapping that crosses the outcome boundary. A
+            streaming callback names its stream and the batch (SPEC-022),
+            which is what makes a batch's evidence addressable; a batch
+            run gives none.
         report: Reference to the run's ``dq-report/v1`` document, if one is
             written; carried on the gate event.
         max_outcomes: The most outcomes a run may produce before it is
@@ -216,7 +223,7 @@ def run_rules(
         unmet = engines_that_cannot_run(rule.engine for rule in rules)
         if unmet:
             raise EngineNotFoundError("\n".join(unmet))
-        scope = sink.run_scope(run_key) if sink is not None else nullcontext()
+        scope = sink.run_scope(run_key, identity) if sink is not None else nullcontext()
         with scope:
             for rule in rules:
                 engine = load_engine(rule, run_key)

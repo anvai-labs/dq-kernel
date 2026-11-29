@@ -36,6 +36,9 @@ A rule can also act on the rows a check rejected: with an engine that tags rows 
 `rows` block sorts the frame into valid and quarantined rows and writes each where it says
 (`examples/dqx_row_outcomes.conf`).
 
+The same packs run on a stream: `dq.streaming.per_batch` builds the callback `foreachBatch` takes,
+and judges every micro-batch that carries rows (`examples/streaming_validation.conf`).
+
 Start from the data instead of a blank rule pack: `dq-profile` summarizes a dataset, with Arrow or
 Spark, and `dq-suggest` turns the summary into a draft rule pack -- for the portable checks, Deequ,
 DQX or Great Expectations, in HOCON, YAML or JSON. Every rule in a draft is a warning under the gate

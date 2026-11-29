@@ -8,6 +8,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Streaming validation** (SPEC-022, ADR-014). A Structured Streaming job
+  can run a rule pack on every micro-batch: `dq.streaming.per_batch` builds
+  the callback `foreachBatch` takes, and for each batch that carries rows it
+  runs the one run core, so a batch is judged, evidenced, gated and
+  announced as a batch run is. A batch with no rows is not judged. Each
+  batch's record names the stream and the batch's number; engines are built
+  once and restamped per batch (`DQEngine.for_run`); nothing stays on the
+  driver between batches. A failed gate is logged and the stream goes on,
+  or raised after the batch's evidence is committed; a batch that could not
+  be judged stops the stream. When the callback is made, the JVM is told
+  where Python listens, whoever started the session's callback server:
+  pydeequ starts one for every assertion and never tells the JVM, which
+  refused a stream's callback. Measured before it was built: a file stream
+  reads no sub-directory that is not shaped like a partition, and a rate
+  source's first batch is empty. See `examples/streaming_validation.conf`
 - **Row outcomes: tagging and quarantine** (SPEC-021, ADR-015). A rule with a
   `rows` block has the frame its engine checked sorted into valid and
   quarantined rows, and writes them where the block says, through a data
