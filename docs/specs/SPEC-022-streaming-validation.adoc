@@ -2,7 +2,7 @@
 :toc:
 :sectlinks.
 
-Status: In Progress — built on 2026-11-28, every gate with the test that measures it; Verified waits on the run +
+Status: Verified — CI run 46181054090 green on PR #85 on its second attempt: 3164 passed on 3.13 with 96.85% line / 95.63% branch and 75 changed lines at 100%, and 3185 on 3.12. The first attempt hung in the 3.13 lane at a test of the link check, which patches the clock every thread sleeps on (written below, and found to be older than this spec); it was run again +
 Date: 2026-11-24 +
 Driven by: ADR-001, ADR-014 +
 Milestone: M4 +
@@ -252,6 +252,45 @@ Amended 2026-11-28, while building.
   counted every record captured, and failed at the end of the full suite
   on both lanes. They read the logger `dq.streaming`'s now; the leak is
   noted for a fix of its own.
+====
+
+[NOTE]
+====
+Recorded 2026-11-28: the first run of this spec's code hung, and the
+hang was older than the spec.
+
+* *What was seen.* Run 46181054090, attempt 1, hung in the lane on 3.13,
+  7% in, and its step ended at the limit of ten minutes. The last test
+  to report was
+  `dq/tests/test_check_links.py::test_a_remote_that_fails_and_recovers_is_tried_again`;
+  the one after it, `::test_a_remote_that_stays_down_still_fails`, is
+  pure Python over fakes and takes 3 ms when it runs. pytest's own dump,
+  a minute into it, shows the main thread in pytest's pretty-printer
+  (`_format_items`, then `_pprint_list`). The 3.12 lane passed the same
+  commit, and so did the rerun.
+* *Why.* That test's helper patches the clock itself --
+  `monkeypatch.setattr(check.time, "sleep", ...)`, and `check.time` is
+  the `time` module. A Spark session has a thread that sleeps on that
+  clock: py4j's finalizer calls `time.sleep(1)` whenever its queue is
+  empty. When its sleep ends inside the few milliseconds the patch is in
+  place, the patch answers at once, the thread calls it again, and each
+  call appends to the list the test is about to compare. The comparison
+  then fails, and on CI pytest truncates no explanation
+  (`running_on_ci()`): it formats the whole list, which is still growing,
+  because the patch stays until a teardown that never comes. Elsewhere
+  pytest truncates at eight lines, and the same event is a failed test
+  that lasts a second.
+* *Measured.* A thread that waits for the patch and then does what the
+  finalizer does makes the real test fail with a list of 400,000 items
+  and a report 800,000 lines long; with no cap on the thread it does not
+  end. The test came with PR #74, the day before; it needs a Spark
+  session to have been started earlier in the run, which the suite's
+  order gives it; and the chance of its landing is about the patched
+  tests' duration in a second. Nothing of this spec runs before it.
+* *How to apply:* a test that patches a module's function patches it for
+  every thread in the process. Patch a name of the module under test --
+  and when a run fails where nothing changed, read what its threads were
+  doing before reading the change into it.
 ====
 
 Links: ADR-001; ADR-006; ADR-013; ADR-014; ADR-015; SPEC-011; SPEC-012; SPEC-015; SPEC-020; SPEC-021.
