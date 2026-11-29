@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Quartz cron expressions, evaluated in a time zone** (`dq.schedule`,
+  SPEC-026). `dq.schedule.Quartz("0 15 10 ? * MON-FRI").fires(since, until,
+  "America/New_York")` answers the instants a Quartz expression fires in a
+  window, in UTC; a reading Quartz refuses raises `NotQuartz`. It is a port
+  of Quartz Scheduler 2.3.2's own expression class, needs no package beyond
+  the standard library, and is held to Quartz itself: 398 calendars and 29
+  refusals, with the engine's answers kept as the fixture. The first piece
+  of the Databricks job-timeliness rebuild.
 - **The lock is resolved again once a month** (SPEC-009). The `Lock refresh`
   workflow resolves `poetry.lock` on the first of each month and opens one
   pull request with what moved, for the lanes to judge: Dependabot asks for a

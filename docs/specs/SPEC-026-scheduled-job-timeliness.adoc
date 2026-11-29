@@ -1,0 +1,192 @@
+= SPEC-026: A scheduled job's timeliness, judged on Quartz
+:toc:
+:sectlinks.
+
+Status: In Progress
+Date: 2026-11-29 +
+Driven by: ADR-011, ADR-002, ADR-012 +
+Milestone: M2 +
+Depends on: SPEC-013, SPEC-009 +
+
+== Purpose
+
+A scheduled job that did not run produced no evidence, and nothing said
+so. `DatabricksCheck.check_scheduled_jobs_timeliness` was written to say
+it -- to count the runs a schedule should have had and to name the
+difference -- and it counts in the machine's own clock, with no idea of
+the job's time zone or of whether the schedule is paused. Measured on
+2026-11-29, the check stands on four things that are not so:
+
+* *The engine is unmaintained and its clock is seven years old.* The
+  arithmetic is `cron-schedule-triggers` 0.0.11, last released in 2019,
+  which requires `pytz == 2019.3` exactly. A zone that changed its rules
+  since is read with the rules it had then.
+* *It does not read Quartz.* Databricks schedules a job with a Quartz
+  cron expression and a time zone. The package approximates Quartz in
+  706 lines, with no time zone at all, and the check hands it the
+  machine's own reading of the clock.
+* *It cannot see a paused schedule or a condition.* A job whose schedule
+  is paused is expected to run all the same.
+* *Its result is a silo.* ADR-011 says the job SLA monitor converges on
+  the one `CheckOutcome` contract, "same report format, same sinks, same
+  gate". The check writes rows of its own to a Delta table and returns
+  nothing.
+
+This spec replaces the arithmetic with Quartz's own, kept in the kernel
+and held to the engine; and it brings the signal into the evidence
+stream, as the decision already asks.
+
+== In scope
+
+* A Quartz cron evaluator in the kernel, `dq/schedule.py`: an expression
+  read once, then asked for its instants in a zone between two instants.
+  The standard library only. Refused: what Quartz refuses.
+* The arithmetic of timeliness as a pure core, in
+  `dq/engine/databricks/timeliness.py`: a schedule, a window and the
+  job's runs go in; what was expected, kept and missed comes out.
+* `DatabricksCheck` judged on both: it returns outcomes in the one
+  contract, with `origin`, for the report, the sinks and the gate.
+* The `cron-schedule-triggers` dependency and `pytz` leave the lock. The
+  `cron` extra stays, empty, so that `dq-kernel[cron]` keeps installing.
+* The method that writes the Delta table stays for its readers, on the
+  new arithmetic, and says that it is deprecated.
+
+== Out of scope
+
+* Triggered jobs (file arrival, table update): they have no cron.
+* Whether a run succeeded: a run that started is a kept fire. Its result
+  is the run's own evidence.
+* Job output, run logs, or any row of a job's data: the outcome carries
+  counts and the job's identifiers, and nothing else.
+* Writing the outcomes anywhere new: they take the paths every outcome
+  takes.
+* Retiring the Delta table: it is a reader's to say when.
+* A scheduler: nothing here fires a job. This says when a job's schedule
+  asked for a run, as Databricks will have asked.
+
+== Contracts
+
+* *The evaluator is Quartz's, and says so.* `dq/schedule.py` is a port of
+  `org.quartz.CronExpression` from the Quartz Scheduler 2.3.2, which is
+  licensed under the Apache License, Version 2.0 as this package is; the
+  module's docstring says so. The reading of an expression and the walk
+  to its next fire keep the engine's structure, so that an answer is the
+  engine's own. A clean-room evaluator was measured first and matched on
+  a thousand calendars; every question asked of the engine after that
+  showed another rule its tutorial does not tell. A translation into a
+  maintained third-party evaluator was measured and cannot be made:
+  croniter 7.0.0 refuses `L-2` in day-of-month, `5L`, a bare `L` in
+  day-of-week and `LW`, and takes what Quartz refuses.
+* *Held to Quartz itself.* The fixture, `dq/tests/fixtures/quartz/`, is
+  the answers of Quartz 2.3.2 run from its own jar over a corpus of 427
+  cases: the tutorial's eleven examples and every form a field may take
+  over two years, twenty-nine refusals, the eighteen hours around each
+  change of offset in 2026 in eleven zones for ten schedules, and
+  `28W` to `31W` month by month for three years. It holds 398 calendars
+  and 10,818 instants. Beside it stay what made it -- the corpus, the
+  program that asks Quartz, and the program that keeps its answers --
+  and the fixture names what answered: the digests of the two jars, and
+  the JDK.
+* *The engine's quirks are kept, as a scheduler running Quartz will show
+  them.* Case is ignored. A name is read by its first three letters.
+  `W`, `L` with a number, and `#` with a number are marks on a whole
+  field, which the walk applies to the field's first day: `1W,15` fires
+  on the weekday nearest the 1st and never on the 15th; `1-15W` on every
+  day from the 1st to the 15th; `MON,FRI#3` on the third Monday. A range
+  that runs backwards goes round: `5-1` is the 5th to the 31st and the
+  1st. `31W` in a month of thirty days fires on the 30th only when the
+  next month begins on a Saturday. A step is checked after a `*` or a
+  number and not on a range.
+* *What is refused is what Quartz refuses:* a value out of its field's
+  range (`0` for Sunday is out of range), `?` anywhere but in a day
+  field or in both, a day-of-month and a day-of-week both given -- `*`
+  counts as given --, `L` in a list, and more than one `#`. The reason
+  is Quartz's.
+* *Daylight saving time, as Quartz answers it.* A reading of the clock
+  that does not exist is skipped, whatever its minute: an hourly job of
+  New York fires 23 times on the night its clock skips an hour. A
+  reading that exists twice fires once, at the later of its two
+  instants: 24 times on the night its clock repeats one.
+* *A calendar is judged only where this interpreter's database reads the
+  zone as the JDK's did that answered.* The time-zone rules are those of
+  the interpreter's own database, so an answer changes when a government
+  changes a clock and the database is updated, as it would on the
+  platform. The fixture names, for each calendar, where the zone changes
+  its offset around the window. Where the two differ, that calendar is
+  set aside and the zone is named -- not passed in silence.
+* *The instants are UTC.* A reading that exists twice is one instant with
+  either of two offsets behind it, and Python answers `==` falsely for
+  two datetimes that name it in different zones. The evaluator's
+  instants have one spelling.
+* *The evaluator needs no package, and imports none.* Run in a child
+  process where every extra is forbidden, it imports and answers.
+* *A job is judged in its own zone, on its own schedule.* The time zone
+  is the schedule's `timezone_id`; the expression is its
+  `quartz_cron_expression`. A job with no schedule is not judged.
+* *A paused schedule expects nothing.* `pause_status` `PAUSED`: no fire
+  is expected while it is paused.
+* *A job with a condition is not judged for missed runs.* A
+  `sql_condition` may withhold a run that the expression asked for.
+* *A fire is kept by a run that starts after it and within a grace of
+  it.* The grace is the caller's, fifteen minutes unless said; Databricks
+  says a run "might occasionally be delayed up to several minutes". A
+  fire with no such run is missed. A fire within the grace of the
+  window's end is not judged yet.
+* *The outcome is in the one contract.* One per job: `success` where no
+  fire was missed; `details.observed` holds `expected`, `kept` and
+  `missed` as counts; `details.origin` is `{"system": "databricks",
+  "reference": "<the job's id and schedule>", "run": "<the window>"}`.
+  `criticality` is the caller's, and `warn` unless said. It passes the
+  outcome gate, and reaches a report and a sink as any outcome does.
+* *The table's readers are not surprised.* The deprecated method writes
+  the three names of rows it wrote -- `Timeliness.IngestionTime`,
+  `Timeliness.Invocations`, `Timeliness.MissedInvocations` -- from the
+  new arithmetic, and warns once that it is deprecated.
+
+== Acceptance gates
+
+* G1 — The evaluator answers Quartz: every calendar of the fixture gives
+  the instants Quartz gave, and every refusal is refused with a reason.
+* G2 — The evaluator imports and answers in a child process where every
+  extra is forbidden.
+* G3 — The lock holds neither `cron-schedule-triggers` nor `pytz`; the
+  wheel still offers the `cron` extra.
+* G4 — The timeliness core answers as the contracts say, for each: a job
+  on time; one with a fire missed; a paused schedule; a job with a
+  condition; a night a clock skips and a night it repeats; a fire within
+  the grace of the window's end.
+* G5 — The outcomes pass the outcome gate, carry their origin, and reach
+  a report and a sink.
+* G6 — The deprecated method writes its three names of rows from the new
+  arithmetic and warns.
+* G7 — Mutation-checked before it was committed: each way found that the
+  evaluator and the core could regress fails a test.
+
+== Progress
+
+* [x] G1 — evidence: `dq/tests/test_schedule.py::test_g1_the_evaluator_answers_what_quartz_answers`,
+  `::test_g1_what_quartz_refuses_is_refused_with_a_reason`,
+  `::test_this_interpreter_s_time_zone_database_reads_the_zones_as_the_fixture_s_jdk_did`
+  (Quartz 2.3.2 from its jar, 398 calendars and 10,818 instants on
+  2026-11-29; the JDK that answered is in the fixture)
+* [x] G2 — evidence: `dq/tests/test_schedule.py::test_g2_the_evaluator_needs_no_package`
+  (a child process where every extra raises on import)
+* [ ] G3 — the dependency gone, the extra kept
+* [ ] G4 — the timeliness core
+* [ ] G5 — outcomes in the one contract
+* [ ] G6 — the deprecated method
+* [x] G7 — evidence: `dq/tests/test_schedule.py::test_g1_the_evaluator_answers_what_quartz_answers`,
+  `::test_an_hour_that_is_skipped_is_skipped_whatever_its_minute`,
+  `::test_an_hour_that_comes_twice_fires_once_at_the_later_instant`,
+  `::test_a_weekday_mark_belongs_to_the_whole_field_and_its_first_day`,
+  `::test_a_step_is_checked_where_quartz_checks_it`
+  (the evaluator: thirty-two ways it could regress were put back one at a
+  time. Twenty-nine failed a test at once. Three survived, and each
+  changed the port rather than the tests: an hour's bump and a day's head
+  start made no difference, and are gone -- a mutation test cannot see a
+  line that does nothing, and neither can a reader -- and one question
+  had been put to Quartz with a seventh field, so that it held nothing.
+  Then twenty-nine ways, each failing a test. The core is checked with
+  it, in G4)
+
+Links: ADR-002; ADR-011; ADR-012; SPEC-013; SPEC-009.
