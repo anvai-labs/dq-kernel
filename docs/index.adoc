@@ -1371,7 +1371,8 @@ where they could not fail.
 A Spark session is alive through most of the suite, and its threads are in the process of every test, the pure ones
 included. No test patches `time.sleep`: a patch of a module's function is a patch for every thread, and py4j's
 finalizer sleeps on that clock. A contract test (`dq/tests/test_test_isolation.py`) refuses it. Code that waits takes
-what waits as an argument, as the notifiers and the link check do.
+what waits as an argument, as the notifiers and the link check do. And each test finds the root logger as the last one left it:
+a command run with `--verbose` sets it to `DEBUG`, and the repository's conftest sets it back.
 
 The fail-closed aggregate job, `build`, is the check `main`'s branch protection requires:
 changes reach `main` by pull request only, and a red `build` stops the merge. Every compute

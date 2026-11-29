@@ -2,7 +2,7 @@
 :toc:
 :sectlinks.
 
-Status: Verified — CI run 45874745384 green on PR #66; the lanes' own downloads were made to retry what is transient on 2026-11-28, and verified in their own runs; a test that could hang a lane for its ten minutes was found and fixed the same night, and verified in its own run +
+Status: Verified — CI run 45874745384 green on PR #66; the lanes' own downloads were made to retry what is transient on 2026-11-28, and verified in their own runs; a test that could hang a lane for its ten minutes was found and fixed the same night, and verified in its own run; the root logger's level is each test's own since the same night, verified in its own run +
 Date: 2026-11-24 +
 Driven by: ADR-009 (CI proves the open repo), SPEC-008 +
 Milestone: M0 +
@@ -211,6 +211,42 @@ Amended 2026-11-28, at night: a run that hung, and what hung it.
 * *How to apply:* a test that patches a module's function patches it for
   every thread in the process, a Spark session's among them. Give the
   code a name of its own to patch, or an argument to inject.
+====
+
+[NOTE]
+====
+Amended 2026-11-28, at night: what else a test leaves behind.
+
+* Finding the hang above, the whole suite was watched for what a test
+  leaves changed: the root logger (its level, its handlers, the threshold
+  `logging.disable` sets), the warnings filters, the environment,
+  `sys.path`, the garbage the collector cannot free, and the threads
+  alive after a test. One run, on a replica of the lane on 3.13.
+* *One test left one thing changed:* the root logger's level.
+  `dq/tests/test_profile_unit.py::test_verbose_shows_the_traceback_of_a_refusal`
+  runs `dq-profile --verbose` in the process, and `--verbose` sets the
+  root logger to `DEBUG`, as a command may. Every test after it then ran
+  with the root logger at `DEBUG`: py4j reported each command to the JVM,
+  and two tests of SPEC-022 that counted what the log had said counted
+  py4j's records among their own, at the end of the full suite only.
+* *The repository's conftest hands each test the root logger as it found
+  it.* An autouse fixture remembers the level before a test and sets it
+  back after. Its handlers are not restored: pytest's own logging plugin
+  replaces them around each phase of a test, and a list from before the
+  test would put a stale one back. Nor is the threshold `logging.disable`
+  sets: nothing in the suite changes it, and a guard for what is not
+  measured is a guard without a test.
+* *Held by* `dq/tests/test_test_isolation.py`, in a process of its own:
+  two tests, the first setting the root logger to `DEBUG` as `--verbose`
+  does and the second looking, run under a copy of the repository's
+  conftest, pass; under no conftest, the second fails. A conftest without
+  the fixture, and one whose fixture forgets the level, each fail it.
+* Everything else came back as they were. Three tests that build real
+  OpenTelemetry providers add one warnings filter for their own length;
+  pytest puts the filters back after each test. The threads a test leaves
+  alive are the JVM's: a call the JVM makes back into Python on a thread
+  of its own keeps a connection, on a daemon thread, until the JVM closes
+  it -- and PR #84 is what lets the JVM make such a call in the suite.
 ====
 
 Links: ADR-009; ADR-012; SPEC-008; SPEC-003.

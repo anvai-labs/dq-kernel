@@ -1,6 +1,7 @@
 # Copyright 2024 Data Quality Framework Contributors
 # SPDX-License-Identifier: Apache-2.0
 
+import logging
 import os
 import sys
 
@@ -20,6 +21,26 @@ def pytest_collection_modifyitems(config, items):
     for item in items:
         if "spark" not in item.keywords:
             item.add_marker(pytest.mark.unit)
+
+
+@pytest.fixture(autouse=True)
+def the_root_logger_is_left_as_it_was():
+    """What a command sets with ``--verbose`` stays in the test that ran it.
+
+    ``dq-kernel``, ``dq-run``, ``dq-validate`` and ``dq-profile`` set the root
+    logger to DEBUG when asked for verbosity, as a command may. A test that
+    runs one in this process left it there for every test after: py4j then
+    reported each command to the JVM at DEBUG through the Spark tests that
+    followed, and two tests of SPEC-022, counting what the log had said,
+    counted py4j's records among their own. Measured over the whole suite on
+    2026-11-28, that level was the one thing a test left changed -- the root
+    logger's handlers, the warnings filters, the environment and ``sys.path``
+    each came back as they were. Held by ``dq/tests/test_test_isolation.py``.
+    """
+    root = logging.getLogger()
+    level = root.level
+    yield
+    root.setLevel(level)
 
 
 @pytest.fixture
