@@ -112,6 +112,7 @@ COLUMNS = "240"
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 REQUIREMENTS = REPOSITORY_ROOT / "requirements" / "release.in"
 LOCK = REPOSITORY_ROOT / "poetry.lock"
+CHANGELOG = REPOSITORY_ROOT / "CHANGELOG.md"
 
 _WHEEL = re.compile(r"^(?P<project>[^-]+)-(?P<version>[^-]+)-[^-]+-[^-]+-[^-]+\.whl$")
 _SDIST = re.compile(r"^(?P<project>.+)-(?P<version>[^-]+)\.tar\.gz$")
@@ -319,6 +320,28 @@ def lock_groups(lock: Path) -> tuple[set[str], set[str]]:
     for package in packages:
         groups["main" not in package.get("groups", [])].add(normalize(package["name"]))
     return groups
+
+
+def changelog_problems(version: str, path: Path | None = None) -> list[str]:
+    """Judge whether the changelog tells what ``version`` changed.
+
+    A release notes what it changed: the version must have a dated heading
+    of its own in CHANGELOG.md. This is asked before anything is published,
+    where it can still stop a release, and not only where the notes are
+    written, which is after PyPI has the files.
+    """
+    path = CHANGELOG if path is None else path
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as error:
+        return [f"{path.name} cannot be read: {error}"]
+    heading = rf"(?m)^## \[{re.escape(version)}\] - \d{{4}}-\d{{2}}-\d{{2}} *$"
+    if not re.search(heading, text):
+        return [
+            f"{path.name} has no dated section for {version}: a release needs "
+            f"a heading `## [{version}] - YYYY-MM-DD`"
+        ]
+    return []
 
 
 def whole_release_problems(release: Release) -> list[str]:
@@ -569,6 +592,7 @@ def check(args: argparse.Namespace, tools: Tools = Tools()) -> int:
             args.identity, args.repository, args.expect_tag, release.version
         )
         problems += whole_release_problems(release)
+        problems += changelog_problems(release.version)
         sbom_problems_, sbom = sbom_problems(
             release.sbom.path, release.project, release.version
         )
@@ -779,6 +803,7 @@ def notes(args: argparse.Namespace) -> int:
             args.identity, args.repository, args.tag, release.version
         )
         problems += whole_release_problems(release)
+        problems += changelog_problems(release.version)
         sbom_problems_, sbom = sbom_problems(
             release.sbom.path, release.project, release.version
         )
@@ -803,6 +828,11 @@ def notes(args: argparse.Namespace) -> int:
     print(
         f"Built, signed and published by `.github/workflows/{WORKFLOW}`{run} "
         f"from commit `{args.source_digest}`, at tag `{args.tag}`."
+    )
+    print()
+    print(
+        f"What changed is in the changelog's `{release.version}` section: "
+        f"https://github.com/{args.repository}/blob/{args.tag}/CHANGELOG.md."
     )
     print()
     print("| File | SHA-256 |")

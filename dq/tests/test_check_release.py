@@ -243,6 +243,13 @@ class Release:
         self.lock = root / "poetry.lock"
         self.write_lock()
         monkeypatch.setattr(check, "LOCK", self.lock)
+        # The changelog of the commit, which notes the release.
+        self.changelog = root / "CHANGELOG.md"
+        self.changelog.write_text(
+            f"## [Unreleased]\n\n## [{version}] - 2026-11-29\n\n### Added\n\n- everything\n",
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(check, "CHANGELOG", self.changelog)
         for file in self.files:
             file.path.write_bytes(
                 b"the " + file.kind.encode() + b" of " + version.encode()
@@ -569,6 +576,55 @@ def test_the_sbom_cannot_be_judged_without_the_lock(release, tools, capsys):
     assert result.code == 1
     assert result.said("REFUSED", "cannot be read as a Poetry lock")
     assert release.asked() == []
+
+
+@pytest.mark.parametrize(
+    "written, said",
+    [
+        ("## [Unreleased]\n", "CHANGELOG.md has no dated section for 0.4.0"),
+        (
+            "## [Unreleased]\n\n## [0.3.0] - 2026-11-24\n",
+            "CHANGELOG.md has no dated section for 0.4.0",
+        ),
+        (
+            "## [Unreleased]\n\n## [0.4.0]\n\n- not dated\n",
+            "has no dated section for 0.4.0",
+        ),
+        ("## [Unreleased]\n\n## [0.4.0] - soon\n", "has no dated section for 0.4.0"),
+        ("", "has no dated section for 0.4.0"),
+    ],
+)
+def test_a_release_the_changelog_does_not_note_is_refused(
+    release, tools, capsys, written, said
+):
+    """A release says what it changed. This is asked before anything is
+    published, where it can still stop one: not only where the notes are
+    written, which is after PyPI has the files."""
+    release.changelog.write_text(written, encoding="utf-8")
+    result = run(check_argv(release), tools, capsys, release=release)
+    assert result.code == 1
+    assert result.said("REFUSED", said), result.out
+    assert release.asked() == []
+
+
+def test_the_changelog_cannot_be_judged_when_it_cannot_be_read(
+    release, tools, capsys, monkeypatch
+):
+    monkeypatch.setattr(check, "CHANGELOG", release.root / "nowhere.md")
+    result = run(check_argv(release), tools, capsys, release=release)
+    assert result.code == 1
+    assert result.said("REFUSED", "nowhere.md cannot be read")
+
+
+def test_the_changelog_of_the_checkout_names_its_own_version():
+    """Were `version` in pyproject.toml moved and the changelog not, a
+    release would go out with nothing saying what it changed. The pipeline
+    reads both from the one checkout."""
+    pyproject = tomllib.loads(
+        (REPOSITORY_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    )
+    version = pyproject["tool"]["poetry"]["version"]
+    assert check.changelog_problems(version) == []
 
 
 def test_a_directory_that_holds_no_release_is_refused(tmp_path, tools, capsys):
@@ -1049,6 +1105,10 @@ def test_the_notes_carry_each_file_s_digest_and_the_pinned_build_tools(
     assert result.said(f"from commit `{SOURCE}`, at tag `{TAG}`")
     assert result.said(f"[the run]({run_url})")
     assert result.said(
+        "What changed is in the changelog's `0.4.0` section: "
+        f"https://github.com/{REPOSITORY}/blob/{TAG}/CHANGELOG.md"
+    )
+    assert result.said(
         f"`--bundle {release.provenance.name}` with `--source-digest {SOURCE}`"
     )
 
@@ -1204,6 +1264,14 @@ def test_the_notes_refuse_when_the_pins_cannot_be_read(
     assert result.code == 1
     assert result.said("REFUSED", "cannot be read")
     assert not result.said("Rebuilding")
+
+
+def test_the_notes_refuse_a_release_the_changelog_does_not_note(release, tools, capsys):
+    release.changelog.write_text("## [Unreleased]\n", encoding="utf-8")
+    result = run(notes_argv(release), tools, capsys, release=release)
+    assert result.code == 1
+    assert result.said("REFUSED", "has no dated section for 0.4.0")
+    assert not result.said("What changed")
 
 
 def test_the_notes_refuse_without_the_lock(release, tools, capsys):
