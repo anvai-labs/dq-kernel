@@ -256,7 +256,7 @@ Each result carries three keys:
 * `check` -- the check's label. Evidence is attributed by it, so labels are
   unique within a rule: a check is named by its configured name, else by its
   kind and columns (`isComplete_id`), and a rule whose two checks would report
-  the same label is refused. Every engine follows this rule; before 0.3.0 the
+  the same label is refused. Every engine follows this rule; before 0.4.0 the
   Deequ, Great Expectations, businessrules and schema-validation engines
   reported several checks under one name.
 * `success` -- that check's own verdict. Where several constraints share one

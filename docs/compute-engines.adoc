@@ -2,7 +2,7 @@
 :toc:
 :sectlinks.
 
-Status: current as of 0.3.0 +
+Status: current as of 0.4.0 +
 Scope: how to run dq-kernel validation over non-Spark compute (pandas,
 Polars, Arrow/DataFusion, DuckDB/SQLAlchemy) using the engine plugin
 contract (ADR-012), and what each vendor library actually supports.
