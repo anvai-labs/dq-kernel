@@ -415,12 +415,37 @@ Amended 2026-11-29, later: the lock is resolved again once a month.
   not be resolved -- in a real repository, against a real remote, with
   Poetry and `gh` stood in for; the workflow's two jobs and what each may
   do; the resolving step's answer to each of the script's exit codes,
-  run. Forty-seven ways the two could regress were put back one at a
-  time, thirty of the script and seventeen of the workflow, and each
-  fails a test.
-* *Not yet seen in GitHub.* A workflow can be started by hand only once
-  its file is on the default branch, so its first run follows the merge
-  of this. It is read and recorded here.
+  run. Fifty-two ways the two could regress were put back one at a time,
+  thirty-two of the script and twenty of the workflow, and each fails a
+  test.
+* *Seen in GitHub, and it failed where no test had stood.* Run
+  46299691031, started by hand on `main` (`d2f7ace`): the resolving job did
+  what it is for -- five packages moved, the table printed, the lock kept
+  as an artifact of 105,909 bytes -- and the proposing job failed before
+  the script ran, on `actions/download-artifact`: "Artifact download
+  failed after 5 retries". Nothing was pushed and no pull request was
+  opened. A rerun of the job failed the same way, in the same 27 seconds;
+  and the artifact itself was sound -- fetched through the API from
+  another machine, it was the whole lock.
+* *What it was.* A workflow of one run, on a branch of its own, kept the
+  lock three ways and fetched it six. `download-artifact` (v8.0.2) failed
+  on one thing only, a destination that is a file the checkout already
+  holds: onto the checkout's `poetry.lock`, kept as a file or kept by its
+  file name, and onto it again with a token named. Onto a file that is not
+  there, into a directory, or a directory's artifact into a directory, it
+  succeeded. The proposing job checks the repository out, so `poetry.lock`
+  is always there: it would have failed every month. The tests stood in
+  for the action by leaving the file in place -- the one thing the action
+  cannot do.
+* *So the lock is fetched into a directory of its own*, `resolved/`, and
+  the script is told where it is (`propose --lock`): it puts that file
+  where the commit reads it, and refuses a resolved lock that is not
+  there. Held by the workflow's contract, that the download's path is not
+  the file the checkout holds, and by a test of the script's reading of
+  another path.
+* *Still not seen in GitHub:* a proposing job that ends, and the state of
+  the checks of the pull request it opens. The next run follows the merge
+  of this, and is read and recorded here.
 ====
 
 Links: ADR-009; ADR-012; SPEC-008; SPEC-003.

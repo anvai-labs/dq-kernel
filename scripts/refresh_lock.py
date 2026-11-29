@@ -6,7 +6,7 @@
 
 Usage:
     python scripts/refresh_lock.py lock    [--attempts N] [--wait SECONDS]
-    python scripts/refresh_lock.py propose --run URL [--branch NAME]
+    python scripts/refresh_lock.py propose --run URL [--branch NAME] [--lock PATH]
 
 ``lock`` runs ``poetry lock --regenerate`` where pyproject.toml stands, up
 to ``--attempts`` times ``--wait`` seconds apart, and holds the result to
@@ -14,10 +14,14 @@ to ``--attempts`` times ``--wait`` seconds apart, and holds the result to
 code is 0 when the lock moved, 3 when it did not, 1 when Poetry could not
 resolve it, and 2 for a command that cannot be read.
 
-``propose`` commits the poetry.lock it finds, where it differs from the one
-committed, to one branch -- the same each month, so there is never more than
-one refresh open -- pushes it, and opens the pull request, or brings the one
-already open up to date. It runs git and gh, and nothing else.
+``propose`` commits the lock that moved, where it differs from the one
+committed, to one branch -- the same each month, so there is never more
+than one refresh open -- pushes it, and opens the pull request, or brings
+the one already open up to date. It runs git and gh, and nothing else. The
+lock it proposes is ``poetry.lock`` as it lies, or the file ``--lock``
+names: the other job's artifact is fetched into a directory of its own,
+for ``actions/download-artifact`` cannot write onto a file the checkout
+already holds (SPEC-009), and that file is put at ``poetry.lock`` first.
 
 Two commands for two jobs, because resolving a lock runs other people's
 code: Poetry builds the metadata of a package that has no wheel, and so
@@ -198,8 +202,19 @@ def resolve(runner=run, sleep=time.sleep, attempts=ATTEMPTS, wait=WAIT) -> int:
     return RESOLVED
 
 
-def propose(runner=run, run_url: str = "", branch: str = BRANCH) -> int:
-    """Commit the lock that moved, push it, and open the pull request."""
+def propose(runner=run, run_url: str = "", branch: str = BRANCH, resolved=None) -> int:
+    """Commit the lock that moved, push it, and open the pull request.
+
+    ``resolved`` is where the lock the other job resolved lies, where that
+    is not ``poetry.lock`` itself: it is put there first. A file that is
+    not there is refused, and nothing else is done.
+    """
+    if resolved is not None:
+        try:
+            LOCK.write_bytes(Path(resolved).read_bytes())
+        except OSError as refused:
+            print(f"the resolved lock is not at {resolved}: {refused}", file=sys.stderr)
+            return FAILED
     committed = runner(["git", "show", f"HEAD:{LOCK}"], capture=True)
     if committed.returncode != 0:
         print(f"cannot read the committed {LOCK}: {committed.stderr}", file=sys.stderr)
@@ -318,6 +333,9 @@ def main(argv=None, runner=run, sleep=time.sleep) -> int:
     )
     proposing.add_argument("--run", default="", help="the URL of the workflow run")
     proposing.add_argument("--branch", default=BRANCH)
+    proposing.add_argument(
+        "--lock", default=None, help="where the resolved lock is, if not poetry.lock"
+    )
     args = parser.parse_args(argv)
     if not LOCK.is_file():
         print(
@@ -326,7 +344,7 @@ def main(argv=None, runner=run, sleep=time.sleep) -> int:
         return USAGE
     if args.command == "lock":
         return resolve(runner, sleep, args.attempts, args.wait)
-    return propose(runner, args.run, args.branch)
+    return propose(runner, args.run, args.branch, args.lock)
 
 
 if __name__ == "__main__":

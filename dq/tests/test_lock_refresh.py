@@ -14,6 +14,7 @@ nothing of anyone else's.
 """
 
 import importlib.util
+import re
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -131,8 +132,10 @@ def resolve(state, attempts=3, wait=20):
     )
 
 
-def propose(state, branch=refresh.BRANCH):
-    return refresh.propose(runner=state.run, run_url=RUN, branch=branch)
+def propose(state, branch=refresh.BRANCH, resolved=None):
+    return refresh.propose(
+        runner=state.run, run_url=RUN, branch=branch, resolved=resolved
+    )
 
 
 def of_kind(state, *start):
@@ -366,6 +369,35 @@ def test_only_the_lock_is_committed(tmp_path, monkeypatch):
     assert changed == ["poetry.lock"]
 
 
+def test_a_resolved_lock_from_another_path_is_put_where_the_commit_reads_it(
+    tmp_path, monkeypatch
+):
+    """The artifact is fetched into a directory of its own; what is
+    committed is the file in it."""
+    root, origin = a_checkout(tmp_path, monkeypatch)
+    (root / "resolved").mkdir()
+    (root / "resolved" / "poetry.lock").write_text(AFTER)
+    state = wired(monkeypatch)
+
+    assert propose(state, resolved="resolved/poetry.lock") == refresh.RESOLVED
+
+    assert at(origin, f"refs/heads/{refresh.BRANCH}") == AFTER
+    assert (root / "poetry.lock").read_text() == AFTER
+
+
+def test_a_resolved_lock_that_is_not_there_refuses_before_anything_is_done(
+    tmp_path, monkeypatch
+):
+    root, origin = a_checkout(tmp_path, monkeypatch)
+    state = wired(monkeypatch)
+
+    assert propose(state, resolved="nowhere/poetry.lock") == refresh.FAILED
+
+    assert state.calls == [], "nothing was asked of git or gh"
+    assert at(origin, "refs/heads/main") == BEFORE
+    assert (root / "poetry.lock").read_text() == BEFORE
+
+
 def test_a_pull_request_already_open_is_brought_up_to_date_not_duplicated(
     tmp_path, monkeypatch, capsys
 ):
@@ -508,6 +540,10 @@ def test_no_lock_here_is_a_usage_error(tmp_path, monkeypatch, capsys):
 # ---------------------------------------------------------------- the workflow
 
 
+#: The Poetry command, wherever it is written: not `poetry.lock`, a file's name.
+POETRY = re.compile(r"\bpoetry\b(?!\.lock)")
+
+
 def the_workflow():
     """Return the workflow as YAML reads it."""
     return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
@@ -547,11 +583,16 @@ def test_the_job_that_resolves_cannot_write_and_the_one_that_writes_cannot_resol
     def words(job, key):
         return "\n".join(step.get(key, "") for step in jobs[job]["steps"])
 
-    for word in ("poetry", "pip install", "setup-python", "check_core_install"):
-        assert word not in words("propose", "uses") + words("propose", "run"), word
+    proposing = words("propose", "uses") + words("propose", "run")
+    for word in ("pip install", "setup-python", "check_core_install"):
+        assert word not in proposing, word
+    # The Poetry command, not the file it writes: `poetry.lock` is a name here.
+    assert not POETRY.search(proposing), "the job that can write runs Poetry"
+    resolving = words("resolve", "run")
     for word in ("git push", "gh ", "GH_TOKEN"):
-        assert word not in words("resolve", "run"), word
-    assert "poetry" in words("resolve", "run") or any(
+        assert word not in resolving, word
+    assert POETRY.search(resolving), "the job that resolves runs Poetry"
+    assert any(
         "setup-python" in step.get("uses", "") for step in jobs["resolve"]["steps"]
     )
     assert "scripts/refresh_lock.py lock" in words("resolve", "run")
@@ -572,9 +613,33 @@ def test_the_lock_travels_between_the_jobs_as_an_artifact():
     )
     assert kept["if"] == "steps.lock.outputs.moved == 'yes'"
     assert kept["with"]["name"] == fetched["with"]["name"] == "lock"
-    assert kept["with"]["path"] == fetched["with"]["path"] == "poetry.lock"
+    assert kept["with"]["path"] == "poetry.lock"
     assert kept["with"]["retention-days"] == 1
     assert workflow["jobs"]["propose"]["if"] == "needs.resolve.outputs.moved == 'yes'"
+
+
+def test_the_lock_is_fetched_into_a_directory_the_checkout_does_not_have():
+    """`actions/download-artifact` cannot write onto a file the checkout
+    already holds: the workflow's first run failed on that, twice. The lock
+    is fetched into a directory of its own, and the script is told the file
+    there -- the same directory, named once by the download and once by
+    the command that reads it."""
+    workflow = the_workflow()
+    fetched = next(
+        step
+        for step in workflow["jobs"]["propose"]["steps"]
+        if "download-artifact" in step.get("uses", "")
+    )
+    where = fetched["with"]["path"]
+    assert where.endswith("/") and where != "./", "a directory, not a file"
+    assert where.rstrip("/") not in ("", "."), "one of its own"
+    committed = next(
+        step
+        for step in workflow["jobs"]["propose"]["steps"]
+        if "refresh_lock.py propose" in step.get("run", "")
+    )
+    said = committed["run"].split("--lock", 1)[1].split()[0]
+    assert said == f"{where}poetry.lock", (where, said)
 
 
 def test_the_write_token_is_kept_only_where_it_is_used():
