@@ -12,6 +12,10 @@ pip install dq-kernel[spark]
 
 Requires Python 3.12/3.13. The Spark path needs Java 17 and a Spark 3.5.9 runtime.
 
+Every release is built, signed and attested by the workflow that publishes it, and nothing is
+published before it has been checked. `pip` does not check attestations; the commands that do
+are under [Releases and verifying them](docs/index.adoc) in the documentation.
+
 Evidence can be kept in a SQL database instead of files. That sink and its Arrow path are
 optional extras: `pip install dq-kernel[sqlalchemy,arrow]`.
 
@@ -84,6 +88,7 @@ Spark: it takes a pyarrow table or a pandas, Polars or DataFusion frame.
 - [SPECs](docs/specs/)
 - [Modernization plan](docs/modernization-plan.adoc)
 - [Compute engines beyond Spark](docs/compute-engines.adoc) — the Arrow adapter and the Spark-free runner
+- [Releases and verifying them](docs/index.adoc) — what a release carries, and the commands that verify it
 
 ## License
 

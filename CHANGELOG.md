@@ -8,6 +8,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Release signing and verification** (SPEC-003). A release is made by one
+  pipeline that publishes nothing it has not verified. Its tools are pinned
+  by hash (`requirements/release.in`); the wheel is built by the
+  `poetry-core` CI builds with, and must be reproducible; the SBOM describes
+  the release's own dependencies as locked; GitHub attests the wheel, the
+  sdist and the SBOM; and Sigstore signs each of the three under the
+  workflow's own identity. `scripts/check_release.py` verifies all of it
+  before publishing, again in the job that publishes, on what PyPI serves,
+  and on the release's assets downloaded again -- and proves its own teeth
+  on every run, by requiring a copy of each file with one byte appended to
+  be refused as a failed verification. The tag must be `v<version>` of the
+  files. Each release's notes carry the commands that verify it, written by
+  the code that runs them. The pipeline also runs when it changes and once a
+  week, so that a release is never the first run since something under it
+  moved. Measured before it was built: a file with no signature beside it is
+  exit 2 from `sigstore`, its answer to any misused command line, which a
+  test asking only for a non-zero status would take for a refusal; the SBOM
+  tool lists the development tools as required components by default; and
+  two builds of one commit give the same wheel and sdist
 - **Streaming validation** (SPEC-022, ADR-014). A Structured Streaming job
   can run a rule pack on every micro-batch: `dq.streaming.per_batch` builds
   the callback `foreachBatch` takes, and for each batch that carries rows it
@@ -579,6 +598,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The release workflow checked nothing** (SPEC-003). It installed the tools
+  that built and described the wheel unpinned on the day; built the wheel
+  with whichever `poetry-core` an isolated build resolved to, where CI
+  builds with the one its Poetry pins; described the runner's own
+  environment in an SBOM that nothing uploaded; attested the wheel and not
+  the sdist; made the GitHub release whether or not PyPI had accepted the
+  files; and never looked at what PyPI served afterwards. The release of
+  0.2.0 shipped that way: on PyPI a publish attestation for each file and
+  no provenance, on GitHub a provenance attestation for the wheel alone, no
+  SBOM, and no signature
 - **The root logger's level is each test's own** (SPEC-009). A test that ran a
   command with `--verbose` left the root logger at `DEBUG` for every test
   after it, so py4j's report of each command to the JVM was captured with
