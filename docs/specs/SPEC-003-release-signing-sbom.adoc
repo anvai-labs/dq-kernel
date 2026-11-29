@@ -2,7 +2,7 @@
 :toc:
 :sectlinks.
 
-Status: Accepted — amended 2026-11-29 with what was measured; the pipeline is specified here and not built yet +
+Status: In Progress — built; its own runs on pull request #88 (46250150703, 46250163681) hold gate G2; G1 and G3 wait for a tag +
 Date: 2026-09-21 +
 Driven by: TD-PROD-1, ADR-007 (MVP-1); satisfies AWS Marketplace security-
   review expectations (vuln-free artifacts, supply-chain attestations) +
@@ -157,9 +157,17 @@ verify again.
 
 == Progress
 
-* [ ] G1 — needs a tag: the first release made by the pipeline specified here
-* [ ] G2 — `scripts/check_release.py` is not built yet
-* [ ] G3 — nothing looks at PyPI or at the release's assets after publishing
+* [ ] G1 — needs a tag: on a pull request the pipeline builds, attests, signs
+  and checks (runs 46250150703 and 46250163681), and publishes nothing
+* [x] G2 — evidence: the negative test's own lines in runs 46250150703 and
+  46250163681 of `release.yml` on pull request #88 — for each of the wheel,
+  the sdist and the SBOM, a copy with one byte appended and the file's real
+  signature beside it is refused with exit 1, by `sigstore` (`Bundle message
+  digest mismatch`) and by `gh` (`HTTP 404: Not Found`); and
+  `dq/tests/test_check_release.py::test_the_negative_test_fails_when_a_changed_copy_is_refused_as_a_usage_error`,
+  `dq/tests/test_check_release.py::test_the_changed_copy_carries_the_real_signature_beside_it`,
+  `dq/tests/test_check_release.py::test_the_negative_test_fails_when_a_changed_copy_passes`
+* [ ] G3 — `verify-pypi` and `verify-release` are built, and run on a tag alone
 
 Links: TD-PROD-1; ADR-007; SPEC-024.
 
@@ -190,14 +198,15 @@ Dependabot's.
 check on what it is about to publish, then hands the publishing action a
 directory holding only the wheel and the sdist.
 
-`verify-pypi`:: needs `publish-pypi`; `scripts/check_release.py pypi`.
+`verify-pypi`:: needs `publish-pypi`; `scripts/check_release.py pypi`: the
+documented PyPI commands, on what PyPI serves, and its negative test.
 
 `github-release`:: needs `build` and `verify-pypi`; attaches every file of
 both directories, with notes written by `scripts/check_release.py notes`.
 
 `verify-release`:: needs `github-release`; downloads the release's assets
-into one directory and runs `check` on them with the attached provenance
-bundle, and the documented PyPI commands on what PyPI serves.
+into one directory, as a user has them, and runs `check` on them with the
+provenance answered from the attached bundle.
 
 == What was measured
 
@@ -314,8 +323,12 @@ two builds from two copies of the tree gave the same wheel
 (`310b20d1…`) and the same sdist (`f8b6e9b5…`); the wheel built from the
 tree equals the one built from the sdist; and `poetry build` with Poetry
 2.5.2, which is how CI builds, gave both digests again. The backend stamps
-no time of its own. Measured on macOS; the pipeline prints the digests of
-each release, from which the same can be checked on the runner.
+no time of its own. Measured on macOS. It holds on the runner as well: the
+wheel the pipeline built there from commit `a5fdac4`'s tree,
+`ace2b9a7…`, is the wheel built on macOS from the same tree. The wheel
+carries the README as its long description, so an edit to the README is an
+edit to the wheel: the digest moved from `310b20d1…` when the README did,
+and nothing else in the wheel changed.
 ====
 
 [NOTE]
@@ -339,6 +352,37 @@ The pinned actions, read at the commits the workflow names:
   to agree is caught by the `tools` job, which installs the file.
 ====
 
+[NOTE]
+====
+The pipeline's first real runs: 46250150703 and 46250163681, on pull request
+#88, each in about two minutes and a half.
+
+* The identity of a pull request's run is
+  `https://github.com/anvai-labs/dq-kernel/.github/workflows/release.yml@refs/pull/88/merge`,
+  as it was taken to be; the provenance was answered from the run's merge
+  commit, and the attestation service had the attestation the moment after
+  it was written.
+* `tools` installed the pinned file in 21 seconds; `build` built, compared,
+  described, attested, signed and checked in one minute and 47.
+* The runner's `gh` is 2.105.0, where 2.104.0 had been measured, and answered
+  the same.
+* The run's own artifacts, downloaded and checked here with the pinned
+  tools, pass both ways the workflow checks: answered by the attestation
+  service and pinned to the commit, and answered from the attached bundle;
+  and are refused for another commit and for an identity they were not
+  signed with.
+* Two things the runs showed, and were mended. The public lane's link check
+  went red: the documentation's verification commands name the identity and
+  the issuer, there is no page behind either, and `lychee` reads an AsciiDoc
+  file as plain text, so a command block does not hide them (thirteen 404s).
+  `lychee.toml`, at the root of the checkout where the checker is run, tells
+  it so; its patterns join the one the workflows give, so neither lane
+  changes, and a test holds the file to the documentation. And a reason
+  quoted in the log came out cut in the middle of a word: `sigstore` lays
+  its output out for a terminal and wraps at 80 columns without one, so the
+  tools are told a wide one.
+====
+
 == Decisions
 
 * `sigstore` is sigstore-python, not `cosign`: it installs from the same
@@ -359,3 +403,16 @@ The pinned actions, read at the commits the workflow names:
   not measured here). So `build`
   does not run for them, `tools` does, and the pipeline runs on `main` when
   they merge.
+* The SBOM tool is kept, though the dependency review warns on it. On pull
+  request #88 it reported three packages below the repository's OpenSSF
+  Scorecard threshold of 3: `boolean-py` (2.8), `rfc3339-validator` (2.6) and
+  `rfc3986-validator` (2). All three come through `cyclonedx-py` alone, by
+  `cyclonedx-python-lib`; the other four tools bring none. It could not
+  detect the licence of `cyclonedx-py` 1.0.1 either: the package publishes
+  no licence expression, no licence classifier and an empty licence field.
+  Neither fails the review. They are warnings to keep in view: the tools are
+  workflow-scoped, pinned by hash, never shipped, and the one secret in
+  their job is an OIDC token that only Sigstore will honour. Writing the SBOM
+  with the library itself would not help, as the three are the library's own
+  dependencies; another tool, or one of our own, is the way to drop them, and
+  is not taken here.
