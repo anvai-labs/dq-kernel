@@ -1379,8 +1379,9 @@ pypi-attestations verify pypi --repository https://github.com/anvai-labs/dq-kern
 pypi-attestations verify pypi --repository https://github.com/anvai-labs/dq-kernel pypi:dq_kernel-0.4.0.tar.gz
 ----
 
-The release's assets, on GitHub (`pip install sigstore` first): download every asset into one directory, so
-that each signature (`*.sigstore.json`) lies beside the file it signs:
+The release's assets, on GitHub (`pip install sigstore` first, and the GitHub CLI, `gh`, signed in): download
+every asset into one directory, so that each signature (`*.sigstore.json`) lies beside the file it signs, and,
+standing in it, run:
 
 [source,console]
 ----

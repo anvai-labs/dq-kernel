@@ -853,8 +853,10 @@ def notes(args: argparse.Namespace) -> int:
     print("### From this release's assets")
     print()
     print(
-        "Download every asset into one directory, so that each `*.sigstore.json` "
-        "lies beside the file it signs, then:"
+        "With `sigstore` installed and the GitHub CLI, `gh`, signed in "
+        "(`gh auth login`), download every asset into one directory -- each "
+        "`*.sigstore.json` then lies beside the file it signs -- and, "
+        "standing in it, run:"
     )
     print()
     print("    pip install sigstore")

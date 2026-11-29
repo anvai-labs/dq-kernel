@@ -2,7 +2,7 @@
 :toc:
 :sectlinks.
 
-Status: Verified — delivered by SPEC-012; CI run 45515048406 green on PR #58 +
+Status: Released — 0.4.0; Verified in CI run 45515048406 on PR #58
 Date: 2026-09-21 +
 Reconciled: 2026-11-24 +
 Driven by: TD-PROD-2, ADR-008 +
