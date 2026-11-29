@@ -16,14 +16,25 @@ test was about to compare. The comparison failed; and on CI, where pytest
 truncates no explanation, the whole run then spent its ten minutes
 formatting a list that was still growing (SPEC-009). The check takes what
 waits as an argument now, and this file holds the suite to that.
+
+The root logger is the process's as well. A command run with
+``--verbose`` sets it to DEBUG, and one test that ran a command that way
+left it there for every test after: py4j's reports of each command to the
+JVM were then captured with everything else. The repository's conftest
+hands each test the logger as the last one left it; the second contract
+here runs two tests in a process of their own to see that it does.
 """
 
 import ast
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 TESTS = Path(__file__).resolve().parent
+CONFTEST = TESTS / "conftest.py"
 
 #: The clock, as a test may spell it: the module's, or another module's.
 CLOCK = ("time.sleep", ".time.sleep")
@@ -118,3 +129,69 @@ def test_a_name_that_is_not_the_clock_is_left_alone(source):
 def test_no_test_patches_the_clock(path):
     found = clock_patches_in(path.read_text(encoding="utf-8"))
     assert found == [], f"{path.name} rewrites the clock at line {found[0][0]}"
+
+
+# ---------------------------------------------------------- the root logger
+
+#: Two tests, run in a process of their own: the first sets the root logger
+#: to DEBUG, as a command's ``--verbose`` does; the one after it looks.
+A_COMMAND_RUN_WITH_VERBOSE = """
+import logging
+
+BEFORE = logging.getLogger().level
+
+
+def test_a_command_asked_for_verbosity():
+    logging.getLogger().setLevel(logging.DEBUG)
+
+
+def test_the_test_after_it_finds_the_logger_as_it_was():
+    assert logging.getLogger().level == BEFORE
+"""
+
+
+def run_in_a_process_of_their_own(where, conftest):
+    """Run pytest over ``where``, whose ``conftest.py`` says ``conftest``."""
+    (where / "conftest.py").write_text(conftest, encoding="utf-8")
+    (where / "test_verbose.py").write_text(A_COMMAND_RUN_WITH_VERBOSE, encoding="utf-8")
+    environment = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    environment.pop("PYTEST_ADDOPTS", None)  # only what is given here applies
+    return subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            str(where),
+            "--rootdir",
+            str(where),
+            "--config-file",
+            os.devnull,
+            "-p",
+            "no:cacheprovider",
+            "-q",
+            "--tb=short",
+        ],
+        cwd=where,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+
+
+def test_what_a_command_sets_with_verbose_stays_in_that_test(tmp_path):
+    """The repository's conftest hands each test the root logger as it found it."""
+    result = run_in_a_process_of_their_own(
+        tmp_path, CONFTEST.read_text(encoding="utf-8")
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_without_that_guard_the_test_after_a_verbose_one_pays_for_it(tmp_path):
+    """The control: with no conftest to restore it, the level stays DEBUG."""
+    result = run_in_a_process_of_their_own(tmp_path, "")
+    output = result.stdout + result.stderr
+    assert result.returncode == 1, output
+    assert "1 failed, 1 passed" in output
+    assert "assert logging.getLogger().level == BEFORE" in output

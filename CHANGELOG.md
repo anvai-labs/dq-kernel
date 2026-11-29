@@ -579,6 +579,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The root logger's level is each test's own** (SPEC-009). A test that ran a
+  command with `--verbose` left the root logger at `DEBUG` for every test
+  after it, so py4j's report of each command to the JVM was captured with
+  everything else. The repository's conftest hands each test the root logger
+  as it found it. Measured over the whole suite: that level was the one
+  thing a test left changed
 - **A test of the link check could hang CI for ten minutes** (SPEC-009). It
   recorded the wait between attempts by patching `time.sleep` itself -- a
   patch for every thread in the process, and a Spark session has one that
