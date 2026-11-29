@@ -380,4 +380,47 @@ Amended 2026-11-29, later: a line of the release pipeline that no test ran.
   has and on the other.
 ====
 
+[NOTE]
+====
+Amended 2026-11-29, later: the lock is resolved again once a month.
+
+* *What nothing else asks for.* Dependabot proposes a direct dependency
+  when a newer release fits its constraint. The rest of the lock -- a
+  transitive dependency whose constraint never moved -- is asked for by
+  no one. The lock of 2026-11-27 was months old, and resolving it again
+  moved 40 packages; resolved again two days later, it moves 5 of 117:
+  `boto3`, `botocore`, `filelock`, `hypothesis` and `platformdirs`, none
+  added and none removed. Left alone, that is 40 at a time; once a month,
+  it is a handful.
+* `lock-refresh.yml` resolves the lock again on the first of each month,
+  with the Poetry the lanes pin, and puts what moved to the repository as
+  one pull request: a table of what moved, on one branch -- the same each
+  month, so there is never more than one refresh open. It merges nothing.
+  A month in which nothing moved opens none.
+* *Two jobs, because resolving a lock runs other people's code.* Two of
+  the 117 packages ship no wheel, `pyhocon` and `pyspark`: to read their
+  metadata Poetry unpacks the archive and runs the build file in it. And
+  the job resolves the newest releases, whatever they are. So the job
+  that resolves holds a token that can read. The job that can write --
+  commit, push, open the pull request -- runs `git` and `gh` and nothing
+  else, and the lock travels between the two as an artifact kept a day.
+* *No credential is held for it.* The pull request is opened with the
+  workflow's own token. GitHub starts no workflow for what that token
+  does, with one exception, which this uses: a pull request it opens gets
+  its runs in an approval-required state, and someone with write access
+  starts them. Until then its checks read *waiting*; the pull request
+  says so, and how.
+* *Held by* `dq/tests/test_lock_refresh.py`: what differs between two
+  locks; each command's answer to a lock that moved, did not, or could
+  not be resolved -- in a real repository, against a real remote, with
+  Poetry and `gh` stood in for; the workflow's two jobs and what each may
+  do; the resolving step's answer to each of the script's exit codes,
+  run. Forty-seven ways the two could regress were put back one at a
+  time, thirty of the script and seventeen of the workflow, and each
+  fails a test.
+* *Not yet seen in GitHub.* A workflow can be started by hand only once
+  its file is on the default branch, so its first run follows the merge
+  of this. It is read and recorded here.
+====
+
 Links: ADR-009; ADR-012; SPEC-008; SPEC-003.
