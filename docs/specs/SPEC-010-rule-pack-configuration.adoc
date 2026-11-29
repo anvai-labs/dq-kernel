@@ -2,7 +2,7 @@
 :toc:
 :sectlinks.
 
-Status: Verified — CI run 45519809624 green on PR #59; two defects found after verification were fixed on 2026-11-28, in G1's promise and in G3's, and each verified in its own run +
+Status: Released — 0.4.0; Verified in CI run 45519809624 on PR #59
 Date: 2026-11-24 +
 Driven by: ADR-001, SPEC-004 +
 Milestone: M1 +

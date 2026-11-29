@@ -2,7 +2,7 @@
 :toc:
 :sectlinks.
 
-Status: Verified — CI run 46181054090 green on PR #85 on its second attempt: 3164 passed on 3.13 with 96.85% line / 95.63% branch and 75 changed lines at 100%, and 3185 on 3.12. The first attempt hung in the 3.13 lane at a test of the link check, which patches the clock every thread sleeps on (written below, and found to be older than this spec); it was run again +
+Status: Released — 0.4.0; Verified in CI run 46181054090 on PR #85
 Date: 2026-11-24 +
 Driven by: ADR-001, ADR-014 +
 Milestone: M4 +

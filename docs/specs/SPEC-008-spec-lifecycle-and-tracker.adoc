@@ -2,7 +2,7 @@
 :toc:
 :sectlinks.
 
-Status: Verified — CI run 45512787185 green on PR #57 +
+Status: Released — 0.4.0; Verified in CI run 45512787185 on PR #57
 Date: 2026-11-24 +
 Driven by: owner directive of 2026-11-24, ADR-012 +
 Milestone: M0 +

@@ -97,16 +97,16 @@ a command, or an observed CI run is not a gate.
 | SPEC-002
 | link:specs/SPEC-002-gate-notifier.adoc[Gate-event notifier]
 | M1
-| Verified
+| Released
 | 4/4
-| delivered by SPEC-012; CI run 45515048406 green on PR #58
+| 0.4.0; Verified in CI run 45515048406 on PR #58
 
 | SPEC-003
 | link:specs/SPEC-003-release-signing-sbom.adoc[Release signing, SBOM, and provenance]
 | M5
-| Verified
+| Released
 | 3/3
-| release run 46256991696 green on tag `v0.4.0`, on its first attempt: built, attested, signed and checked, published, and checked again on what PyPI and the release serve; the documented commands were then run by hand against the published release
+| 0.4.0; Verified in release run 46256991696 on tag `v0.4.0`, on its first attempt: built, attested, signed and checked, published, and checked again on what PyPI and the release serve; the documented commands were then run by hand against the published release
 
 | SPEC-004
 | link:specs/SPEC-004-error-catalog-and-quickstart.adoc[Error catalog, quickstart, and compatibility matrix]
@@ -132,79 +132,79 @@ a command, or an observed CI run is not a gate.
 | SPEC-007
 | link:specs/SPEC-007-sqlalchemy-arrow-sink.adoc[SQLAlchemy Core sink and Arrow fast path]
 | M2
-| Verified
+| Released
 | 3/3
-| CI run 45662084621 green on PR #61
+| 0.4.0; Verified in CI run 45662084621 on PR #61
 
 | SPEC-008
 | link:specs/SPEC-008-spec-lifecycle-and-tracker.adoc[Spec lifecycle and progress tracker]
 | M0
-| Verified
+| Released
 | 5/5
-| CI run 45512787185 green on PR #57
+| 0.4.0; Verified in CI run 45512787185 on PR #57
 
 | SPEC-009
 | link:specs/SPEC-009-trustworthy-ci-gates.adoc[Trustworthy CI gates]
 | M0
-| Verified
+| Released
 | 9/9
-| CI run 45874745384 green on PR #66; the lanes' own downloads were made to retry what is transient on 2026-11-28, and verified in their own runs; a test that could hang a lane for its ten minutes was found and fixed the same night, and verified in its own run; the root logger's level is each test's own since the same night, verified in its own run
+| 0.4.0; Verified in CI run 45874745384 on PR #66
 
 | SPEC-010
 | link:specs/SPEC-010-rule-pack-configuration.adoc[Rule-pack configuration]
 | M1
-| Verified
+| Released
 | 6/6
-| CI run 45519809624 green on PR #59; two defects found after verification were fixed on 2026-11-28, in G1's promise and in G3's, and each verified in its own run
+| 0.4.0; Verified in CI run 45519809624 on PR #59
 
 | SPEC-011
 | link:specs/SPEC-011-engine-sdk-and-conformance.adoc[Engine SDK and conformance kit]
 | M1
-| Verified
+| Released
 | 6/6
-| CI run 45739970088 green on PR #62, re-verified after the attribution amendment (first verified in CI run 45604665907 on PR #60); a defect in G5's promise was fixed on 2026-11-28, and verified in its own run; a defect outside the gates was fixed the same day, and verified in its own run: an engine's Python callbacks left a session the JVM could not call back into, and a job that did not end
+| 0.4.0; Verified in CI run 45739970088 on PR #62
 
 | SPEC-012
 | link:specs/SPEC-012-gate-policy-and-notifier.adoc[Gate policy and notifier conformance]
 | M1
-| Verified
+| Released
 | 6/6
-| CI run 45515048406 green on PR #58
+| 0.4.0; Verified in CI run 45515048406 on PR #58
 
 | SPEC-013
 | link:specs/SPEC-013-evidence-importers.adoc[Evidence importers (harvesters)]
 | M2
-| Verified
+| Released
 | 5/5
-| CI run 45748743753 green on PR #63
+| 0.4.0; Verified in CI run 45748743753 on PR #63
 
 | SPEC-014
 | link:specs/SPEC-014-run-observability.adoc[Run observability]
 | M2
-| Verified
+| Released
 | 5/5
-| CI run 45882460481 green on PR #67
+| 0.4.0; Verified in CI run 45882460481 on PR #67
 
 | SPEC-015
 | link:specs/SPEC-015-arrow-compute-adapter.adoc[Arrow compute adapter and Spark-free runner]
 | M3
-| Verified
+| Released
 | 6/6
-| CI run 45914457813 green on PR #68: 1976 passed on Python 3.13 (95.23% line, 93.36% branch) and 1982 on 3.12, 565 changed lines at 100%
+| 0.4.0; Verified in CI run 45914457813 on PR #68
 
 | SPEC-016
 | link:specs/SPEC-016-sql-compute-adapter.adoc[SQL compute adapter]
 | M3
-| Verified
+| Released
 | 6/6
-| CI run 45922787034 green on PR #69: 2214 passed on Python 3.13 (95.44% line, 93.65% branch) and 2220 on 3.12, 267 changed lines at 100%
+| 0.4.0; Verified in CI run 45922787034 on PR #69
 
 | SPEC-017
 | link:specs/SPEC-017-pandera-engine.adoc[pandera engine]
 | M3
-| Verified
+| Released
 | 5/5
-| CI run 46001108010 green on PR #72: 2364 passed on Python 3.13 (95.59% line, 93.86% branch) and 2370 on 3.12, 196 changed lines at 100%
+| 0.4.0; Verified in CI run 46001108010 on PR #72
 
 | SPEC-018
 | link:specs/SPEC-018-soda-core-engine.adoc[Soda Core engine]
@@ -216,30 +216,30 @@ a command, or an observed CI run is not a gate.
 | SPEC-019
 | link:specs/SPEC-019-profiling-and-rule-suggestion.adoc[Profiling and rule suggestion]
 | M4
-| Verified
+| Released
 | 5/5
-| CI run 46131852898 green on PR #76: 2806 passed on Python 3.13 (96.16% line, 94.69% branch) and 2815 on 3.12, 836 changed lines at 100%
+| 0.4.0; Verified in CI run 46131852898 on PR #76
 
 | SPEC-020
 | link:specs/SPEC-020-history-and-trend-policy.adoc[History and trend policy pack]
 | M4
-| Verified
+| Released
 | 7/7
-| CI run 46152932993 green on PR #81: 3044 passed on Python 3.13 (96.57% line, 95.38% branch) and 3055 on 3.12, 528 changed lines at 100%
+| 0.4.0; Verified in CI run 46152932993 on PR #81
 
 | SPEC-021
 | link:specs/SPEC-021-row-outcomes.adoc[Row outcomes — tagging and quarantine]
 | M4
-| Verified
+| Released
 | 7/7
-| CI run 46163134525 green on PR #83: 3112 passed on Python 3.13 (96.80% line, 95.55% branch) and 3133 on 3.12, 265 changed lines at 100%
+| 0.4.0; Verified in CI run 46163134525 on PR #83
 
 | SPEC-022
 | link:specs/SPEC-022-streaming-validation.adoc[Streaming validation]
 | M4
-| Verified
+| Released
 | 8/8
-| CI run 46181054090 green on PR #85 on its second attempt: 3164 passed on 3.13 with 96.85% line / 95.63% branch and 75 changed lines at 100%, and 3185 on 3.12. The first attempt hung in the 3.13 lane at a test of the link check, which patches the clock every thread sleeps on (written below, and found to be older than this spec); it was run again
+| 0.4.0; Verified in CI run 46181054090 on PR #85
 
 | SPEC-023
 | link:specs/SPEC-023-pipeline-expectation-compiler.adoc[Pipeline-expectation compiler]
@@ -258,9 +258,9 @@ a command, or an observed CI run is not a gate.
 | SPEC-025
 | link:specs/SPEC-025-column-references.adoc[Column references every engine can honour]
 | M1
-| Verified
+| Released
 | 5/5
-| CI run 46136259966 green on PR #77: 2861 passed on Python 3.13 (96.19% line, 94.73% branch) and 2872 on 3.12, 60 changed lines at 100%
+| 0.4.0; Verified in CI run 46136259966 on PR #77
 
 |===
 // roadmap:table-end

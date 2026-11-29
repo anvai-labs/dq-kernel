@@ -2,7 +2,7 @@
 :toc:
 :sectlinks.
 
-Status: Verified — release run 46256991696 green on tag `v0.4.0`, on its first attempt: built, attested, signed and checked, published, and checked again on what PyPI and the release serve; the documented commands were then run by hand against the published release +
+Status: Released — 0.4.0; Verified in release run 46256991696 on tag `v0.4.0`, on its first attempt: built, attested, signed and checked, published, and checked again on what PyPI and the release serve; the documented commands were then run by hand against the published release +
 Date: 2026-09-21 +
 Driven by: TD-PROD-1, ADR-007 (MVP-1); satisfies AWS Marketplace security-
   review expectations (vuln-free artifacts, supply-chain attestations) +
