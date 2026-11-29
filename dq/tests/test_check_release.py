@@ -1103,6 +1103,9 @@ def test_the_notes_carry_each_file_s_digest_and_the_pinned_build_tools(
     assert result.said(f"git checkout {TAG}")
     assert result.said("python -m build --no-isolation")
     assert result.said(f"from commit `{SOURCE}`, at tag `{TAG}`")
+    assert result.said(
+        "the GitHub CLI, `gh`, signed in (`gh auth login`)", "standing in it"
+    )
     assert result.said(f"[the run]({run_url})")
     assert result.said(
         "What changed is in the changelog's `0.4.0` section: "
