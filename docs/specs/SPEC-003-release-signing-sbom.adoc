@@ -110,7 +110,9 @@ verify again.
   of the files being released. A tag that names another version publishes
   nothing.
 * The wheel and the sdist must carry the same version; the SBOM must be
-  CycloneDX, name that version, and hold only components of the `main` group.
+  CycloneDX and name that version, and hold the `main` group of the lock
+  exactly: no package the lock keeps out of that group, and none of it left
+  out.
 * The verify step fails closed: a file without its bundle is refused before
   any tool runs; a tool that exits with anything but success fails the step.
 * The negative test is held to what it proves. For each artifact, a copy
@@ -291,8 +293,15 @@ command takes every group by default. At commit `195ad65` that gave 117
 components, and pytest, black, flake8, coverage, hypothesis and bandit came
 out unscoped, which in CycloneDX means required. With `--only main
 --all-extras` it gives 73, exactly the lock's `main` group: 24 required and
-49 with the scope `optional`, each with a purl, its distribution hashes and
-the property `cdx:poetry:group: main`. With `--output-reproducible` two runs
+49 with the scope `optional`, each with a purl and its distribution hashes.
+The tool names a component's group, as the property `cdx:poetry:group`, on
+the 20 direct dependencies alone; the other 53 carry no property. So which
+packages are the `main` group's is read from the lock, the one of the
+commit, and the check refuses an SBOM that lists a package the lock keeps
+out of that group, or leaves one of it out. The first rule written asked the
+property of every component, and refused the SBOM the workflow itself makes:
+a rehearsal of the build's steps on a real checkout found it before a run
+did. With `--output-reproducible` two runs
 are byte-identical and the timestamp is dropped; with `SOURCE_DATE_EPOCH` set
 to the commit's time the timestamp is kept and the file still depends on the
 commit alone. The command needs no Poetry installed.
