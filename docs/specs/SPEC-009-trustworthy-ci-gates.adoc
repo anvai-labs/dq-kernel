@@ -348,6 +348,14 @@ the lanes.
   read: one that reads the same in CI and in a replica hides nothing. A
   timeout written when the suite was smaller is re-read whenever the suite
   grows.
+* *Verified* in CI run 46290201823 on PR #92, on its first attempt: both
+  lanes took both JARs from the first host, in under a second and without
+  a word said; each ran the two tests that had been skipped in every run
+  before, and they passed; 3452 tests passed on 3.12 and 3431 on 3.13,
+  and nothing is skipped there but the twelve above, and on 3.13 the nine
+  that need the `dqx` extra. The step took 7 min 14 s on 3.12 and 5 min
+  10 s on 3.13, of the twenty it now has. This amendment is in no release
+  until the next one is tagged.
 ====
 
 Links: ADR-009; ADR-012; SPEC-008; SPEC-003.
