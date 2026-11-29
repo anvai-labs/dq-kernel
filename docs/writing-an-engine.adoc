@@ -2,7 +2,7 @@
 :toc:
 :sectlinks.
 
-Status: current as of 0.3.0. Decision record: ADR-012. Checks that hold this page to the code: `dq/tests/test_engine_contract.py`, `dq/tests/test_conformance_builtin.py`.
+Status: current as of 0.4.0. Decision record: ADR-012. Checks that hold this page to the code: `dq/tests/test_engine_contract.py`, `dq/tests/test_conformance_builtin.py`.
 
 An engine validates a frame and reports one result per check. The framework owns everything around that -- loading the engine, the run lifecycle, persistence, the gate policy, evidence -- so an engine is two methods and one declaration. This page is the contract; the last section shows how to prove an engine meets it.
 
