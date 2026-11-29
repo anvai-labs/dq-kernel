@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A CI lane's JARs are held to a digest and come from more than one host**
+  (SPEC-009). Maven Central now answers 429 to a shared egress path that has
+  crossed a consumption limit, for longer than the download step retried: one
+  lane of PR #91's run was refused eight times in two minutes while the other
+  lane was being served. After its retries, a host that has not given the JAR
+  is not asked again -- the same path is asked of Google's mirror of Maven
+  Central -- and only a 404 is final. A transfer cut short counts as not
+  given: curl reports it with the 200 it was answered, and does not retry it.
+  And each JAR is now pinned by one sha256, which nothing had checked before.
+  Both lanes take the same step.
+- **The link check's own tests run in CI.** Two tests that run the real
+  `lychee` against a remote on a bad half hour had been skipped in every CI
+  run: the checker was downloaded by the job that checks the links, and
+  never by the job that runs the tests. Each test lane now fetches it before
+  its tests -- the same download, held to the same digest -- and tells pytest
+  where it is.
+- **The test step's limit follows the suite.** It was ten minutes, written
+  when the suite took four; a lane took 7.1 minutes on 2026-11-29. The limit
+  is the guard against a hang, so it moved rather than the suite: twenty
+  minutes for the step, thirty for the job.
+
 ## [0.4.0] - 2026-11-29
 
 _0.3.0 was prepared on `main` on 2026-11-24 and never tagged or published. What it lists is in this release._
