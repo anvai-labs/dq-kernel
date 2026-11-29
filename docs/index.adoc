@@ -1358,9 +1358,8 @@ verified. On a tag it builds the wheel and the sdist with tools pinned by hash (
 and checks that the wheel built from the sdist is the wheel built from the source tree, byte for byte. It
 writes an SBOM of what the release depends on as locked, has GitHub attest that it built the wheel, the sdist
 and the SBOM, signs each of the three with Sigstore, and then checks all of it: every file signed by the
-workflow's own identity,
-`https://github.com/anvai-labs/dq-kernel/.github/workflows/release.yml@refs/tags/<tag>`; every file attested
-as built from the tagged commit; and a copy of each file with one byte appended refused. The tag must be
+workflow's own identity, which names `release.yml` and the tag; every file attested as built from the tagged
+commit; and a copy of each file with one byte appended refused. The tag must be
 `v<version>` of the files, or nothing is published. The same check runs in the job that publishes, on what PyPI
 serves once it has, and on the release's assets downloaded again. The workflow also runs without publishing
 when it changes and once a week, so that a release is never the first run since something under it moved.

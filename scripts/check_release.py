@@ -63,6 +63,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shlex
 import subprocess
@@ -103,6 +104,10 @@ WAIT = 10.0
 TIMEOUT = 600
 #: How much of what a tool said is repeated when it refused a file.
 SAID = 400
+#: The width of the terminal the tools are told they have. sigstore lays
+#: out what it says for one, and with none it wraps at 80 columns: quoted
+#: in a log, a reason came out cut in the middle of a word.
+COLUMNS = "240"
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 REQUIREMENTS = REPOSITORY_ROOT / "requirements" / "release.in"
@@ -462,6 +467,7 @@ class Check:
                 text=True,
                 timeout=TIMEOUT,
                 check=False,
+                env={**os.environ, "COLUMNS": COLUMNS},
             )
         except (OSError, subprocess.TimeoutExpired) as error:
             # A tool that cannot be run has an exit status of its own, so

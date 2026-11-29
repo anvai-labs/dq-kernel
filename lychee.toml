@@ -1,0 +1,17 @@
+# The link check's own configuration. `lychee` reads it from the directory
+# it is run in, and CI runs it from the root of the checkout; these patterns
+# join the one the workflows give on the command line, and do not replace it.
+#
+# A signing identity is not a link. The documentation's verification
+# commands name two: GitHub's OIDC issuer, and this repository's release
+# workflow at a tag. There is no page behind either, and each answers 404.
+# lychee reads an AsciiDoc file as plain text, so a command block does not
+# hide them. Everything else that looks like a link is still checked.
+#
+# `dq/tests/test_check_release.py` holds this file to the documentation: a
+# value the documented commands name must match a pattern here. The patterns
+# are written with what that test's engine and `lychee`'s read alike.
+exclude = [
+  "^https://token\\.actions\\.githubusercontent\\.com/?$",
+  "^https://github\\.com/[^/]+/[^/]+/\\.github/workflows/\\S+@",
+]

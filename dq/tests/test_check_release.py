@@ -20,11 +20,13 @@ import os
 import re
 import shlex
 import sys
+import tomllib
 import urllib.error
 import urllib.parse
 from pathlib import Path
 
 import pytest
+import yaml
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPOSITORY_ROOT / "scripts" / "check_release.py"
@@ -84,7 +86,8 @@ accepts_changed = bool(os.environ.get("FAKE_ACCEPT_CHANGED"))
 with open(os.environ["FAKE_LOG"], "a") as log:
     asked = argv[2] if tool == "gh" else argv[-1]
     bundle = (option("--bundle") or asked + ".sigstore.json") if tool == "sigstore" else None
-    log.write(json.dumps([tool, asked, digest(bundle) if bundle else None]) + "\\n")
+    log.write(json.dumps([tool, asked, digest(bundle) if bundle else None,
+                          os.environ.get("COLUMNS")]) + "\\n")
 
 if tool == "sigstore":
     # verify identity [--bundle B] --cert-identity ID --cert-oidc-issuer ISS FILE
@@ -679,6 +682,15 @@ def test_a_tool_that_cannot_be_run_is_a_refusal(release, capsys):
     )
 
 
+def test_the_tools_are_told_a_wide_terminal(release, tools, capsys):
+    """sigstore lays out what it says for a terminal, and with none wraps at
+    80 columns: quoted in the log of the pipeline's first run, a reason came
+    out cut in the middle of a word."""
+    run(check_argv(release), tools, capsys, release=release)
+    asked = release.asked()
+    assert asked and {entry[3] for entry in asked} == {check.COLUMNS}
+
+
 # ------------------------------------------------------------ the negative test
 
 
@@ -1115,6 +1127,72 @@ def test_the_documented_commands_name_this_workflow_at_a_tag():
                 command[command.index("--repository") + 1]
                 == f"https://github.com/{REPOSITORY}"
             )
+
+
+LINK_CHECK = REPOSITORY_ROOT / "lychee.toml"
+#: Addresses of the documentation that are links, and must stay checked:
+#: among them the pages of the workflow files themselves, which differ from
+#: the identity only by what follows the file's name.
+ARE_LINKS = (
+    "https://github.com/anvai-labs/dq-kernel",
+    "https://github.com/anvai-labs/dq-kernel/pull/88",
+    "https://github.com/anvai-labs/dq-kernel/attestations/73638937",
+    "https://github.com/anvai-labs/dq-kernel/blob/main/README.md",
+    "https://github.com/anvai-labs/dq-kernel/.github/workflows/ci.yml",
+    "https://github.com/anvai-labs/dq-kernel/.github/workflows/release.yml",
+    "https://github.com/anvai-labs/dq-kernel/actions/workflows/release.yml",
+    "https://github.com/anvai-labs/dq-kernel/actions/runs/46238150703",
+    "https://github.com/anvai-labs/dq-kernel/commit/d69177c2a514c772218b200ff7c5329ef8f2bfca",
+    "https://github.com/sigstore/sigstore-python",
+    "https://docs.pypi.org/attestations/consuming-attestations/",
+)
+
+
+def link_check_excludes():
+    """What the link check is told not to check, as `lychee` reads it."""
+    return [
+        re.compile(pattern)
+        for pattern in tomllib.loads(LINK_CHECK.read_text(encoding="utf-8"))["exclude"]
+    ]
+
+
+def test_the_link_check_is_told_that_a_signing_identity_is_not_a_link():
+    """The documentation's verification commands name an identity and an
+    issuer. They are not links, and each answers 404; `lychee` reads an
+    AsciiDoc file as plain text, so a command block does not hide them, and
+    the check went red on them. What the commands name must match a pattern
+    in `lychee.toml`, and what is a link must not."""
+    patterns = link_check_excludes()
+    named = [
+        command[command.index(flag) + 1]
+        for command in documented_commands()
+        for flag in ("--cert-identity", "--cert-oidc-issuer")
+        if flag in command
+    ]
+    assert named
+    for value in named:
+        assert any(pattern.search(value) for pattern in patterns), value
+    for link in ARE_LINKS:
+        assert not any(pattern.search(link) for pattern in patterns), link
+
+
+@pytest.mark.parametrize("lane", ["ci.yml", "owner-private-ci.yml"])
+def test_both_lanes_run_the_link_check_where_it_reads_its_configuration(lane):
+    """`lychee.toml` is found because the checker is run from the root of
+    the checkout, with no other configuration named."""
+    workflow = yaml.safe_load(
+        (REPOSITORY_ROOT / ".github" / "workflows" / lane).read_text(encoding="utf-8")
+    )
+    check = next(
+        step["run"]
+        for job in workflow["jobs"].values()
+        for step in job["steps"]
+        if "check_links.py --attempts" in step.get("run", "")
+    )
+    assert "--root-dir ." in check and "--config" not in check
+    assert "cwd" not in (REPOSITORY_ROOT / "scripts" / "check_links.py").read_text(
+        encoding="utf-8"
+    )
 
 
 def test_the_notes_refuse_when_the_pins_cannot_be_read(
