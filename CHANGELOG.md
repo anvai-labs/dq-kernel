@@ -579,6 +579,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A test of the link check could hang CI for ten minutes** (SPEC-009). It
+  recorded the wait between attempts by patching `time.sleep` itself -- a
+  patch for every thread in the process, and a Spark session has one that
+  sleeps on that clock (py4j's finalizer). When that thread's sleep ended
+  inside the patch's few milliseconds, the test's own comparison failed and,
+  on CI, where pytest truncates no explanation, the run spent its step
+  formatting a list that was still growing. The check takes what waits as an
+  argument now, as the notifiers do, and `dq/tests/test_test_isolation.py`
+  refuses any test that patches the clock
 - **The Deequ engines leave a session the JVM can call back into, and a job
   that ends** (SPEC-011). pydeequ starts PySpark's callback server itself for
   every check that takes a Python function -- every assertion -- on a thread

@@ -70,6 +70,12 @@ def wired(monkeypatch, answers, stderr=""):
     An answer is a report (written, and lychee exits by what it holds),
     ``PASSED`` (exits 0 and wrote none), or ``None`` (it could not run: no
     report, and ``stderr`` to print).
+
+    ``state.main(argv)`` runs the check with its wait recorded in
+    ``state.sleeps`` instead of spent: the check takes what waits as an
+    argument. The clock's own ``sleep`` is not patched -- a patch of it is
+    a patch for every thread in the process, and a Spark session has one
+    that sleeps on it (``test_test_isolation.py``).
     """
     state = SimpleNamespace(runs=[], sleeps=[], answers=list(answers), stderr=stderr)
 
@@ -84,8 +90,11 @@ def wired(monkeypatch, answers, stderr=""):
         failed = answer.get("errors", 0) or answer.get("timeouts", 0)
         return SimpleNamespace(returncode=2 if failed else 0, stdout="", stderr="")
 
+    def main(argv):
+        return check.main(argv, sleep=state.sleeps.append)
+
+    state.main = main
     monkeypatch.setattr(check, "run", run)
-    monkeypatch.setattr(check.time, "sleep", state.sleeps.append)
     return state
 
 
@@ -195,7 +204,7 @@ BOTH = [
 
 def test_links_that_pass_are_checked_once(monkeypatch, capsys):
     state = wired(monkeypatch, [PASSED])
-    assert check.main(["--", "lychee", "docs"]) == 0
+    assert state.main(["--", "lychee", "docs"]) == 0
     assert len(state.runs) == 1 and state.sleeps == []
     assert capsys.readouterr().out == "all links passed\n"
 
@@ -203,7 +212,7 @@ def test_links_that_pass_are_checked_once(monkeypatch, capsys):
 def test_a_passing_check_says_how_many_links_answered(monkeypatch, capsys):
     passed = dict(report(), total=32, successful=27)
     state = wired(monkeypatch, [passed])
-    assert check.main(["--", "lychee", "docs"]) == 0
+    assert state.main(["--", "lychee", "docs"]) == 0
     assert len(state.runs) == 1
     assert capsys.readouterr().out == (
         "27 of 32 links answered; 5 excluded or unsupported\n"
@@ -234,7 +243,7 @@ def test_lychee_is_asked_for_a_report_where_the_check_reads_it(monkeypatch):
 
 def test_a_remote_that_fails_and_recovers_is_tried_again(monkeypatch, capsys):
     state = wired(monkeypatch, FLAKY)
-    assert check.main(["--wait", "5", "--", "lychee", "docs"]) == 0
+    assert state.main(["--wait", "5", "--", "lychee", "docs"]) == 0
     assert len(state.runs) == 2 and state.sleeps == [5]
     printed = capsys.readouterr().out
     assert (
@@ -247,7 +256,7 @@ def test_a_remote_that_fails_and_recovers_is_tried_again(monkeypatch, capsys):
 
 def test_a_remote_that_stays_down_still_fails(monkeypatch, capsys):
     state = wired(monkeypatch, DOWN)
-    assert check.main(["--attempts", "3", "--wait", "5", "--", "lychee", "docs"]) == 1
+    assert state.main(["--attempts", "3", "--wait", "5", "--", "lychee", "docs"]) == 1
     assert len(state.runs) == 3 and state.sleeps == [5, 5]
     printed = capsys.readouterr().out
     assert "still failing after 3 attempts: https://a.dev/x (at 3:1)" in printed
@@ -256,7 +265,7 @@ def test_a_remote_that_stays_down_still_fails(monkeypatch, capsys):
 
 def test_a_broken_link_fails_at_once_and_is_not_retried(monkeypatch, capsys):
     state = wired(monkeypatch, DEAD)
-    assert check.main(["--attempts", "5", "--", "lychee", "docs"]) == 1
+    assert state.main(["--attempts", "5", "--", "lychee", "docs"]) == 1
     assert len(state.runs) == 1 and state.sleeps == []
     assert (
         "problem: a link is broken: https://a.dev/y (at 3:1) | "
@@ -266,7 +275,7 @@ def test_a_broken_link_fails_at_once_and_is_not_retried(monkeypatch, capsys):
 
 def test_a_broken_link_fails_at_once_even_beside_a_flaky_one(monkeypatch):
     state = wired(monkeypatch, BOTH)
-    assert check.main(["--", "lychee", "docs"]) == 1
+    assert state.main(["--", "lychee", "docs"]) == 1
     assert len(state.runs) == 1 and state.sleeps == []
 
 
@@ -274,13 +283,13 @@ def test_a_timeout_is_tried_again(monkeypatch):
     state = wired(
         monkeypatch, [report(timeouts=[entry("https://slow.dev/", TIMED_OUT)]), PASSED]
     )
-    assert check.main(["--wait", "0", "--", "lychee", "docs"]) == 0
+    assert state.main(["--wait", "0", "--", "lychee", "docs"]) == 0
     assert len(state.runs) == 2
 
 
 def test_lychee_that_cannot_run_is_reported_in_its_own_words(monkeypatch, capsys):
     state = wired(monkeypatch, [None], stderr="error: unexpected argument '--x'\n")
-    assert check.main(["--", "lychee", "--x"]) == 2
+    assert state.main(["--", "lychee", "--x"]) == 2
     assert len(state.runs) == 1 and state.sleeps == []
     assert capsys.readouterr().err == "error: unexpected argument '--x'\n"
 
@@ -302,7 +311,7 @@ def test_no_command_is_a_usage_error(capsys):
 @pytest.mark.parametrize("own", ["--format", "-f", "--output", "-o"])
 def test_the_report_options_are_the_check_s_own(own, monkeypatch):
     state = wired(monkeypatch, [PASSED])
-    assert check.main(["--", "lychee", own, "x", "docs"]) == 2
+    assert state.main(["--", "lychee", own, "x", "docs"]) == 2
     assert state.runs == []
 
 
