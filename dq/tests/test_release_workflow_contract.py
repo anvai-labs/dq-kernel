@@ -12,6 +12,10 @@ and the SBOM.
 """
 
 import re
+import shlex
+import subprocess
+import sys
+import tomllib
 from pathlib import Path
 
 import yaml
@@ -348,3 +352,41 @@ def test_no_job_holds_a_permission_it_does_not_need():
     }
     for job in ("tools", "verify-pypi", "github-release", "verify-release"):
         assert "id-token" not in JOBS[job]["permissions"], f"{job} may mint no token"
+
+
+# ------------------------------------------------- what it reads from the file
+
+
+def test_the_version_the_pipeline_names_its_files_by_is_the_file_s():
+    """Two steps read the version out of pyproject.toml to name a file by
+    it, and no test ran either line: a key that moved would have been a
+    failed tag, not a red test. Each line is run here as the pipeline runs
+    it, on the file as it is, and must print the version the file declares
+    -- read here from whichever table declares it, for the table is not
+    what is under test."""
+    readers = [
+        (job, number, line)
+        for job in JOBS
+        for number, step in steps_of(job)
+        for line in step.get("run", "").splitlines()
+        if "pyproject.toml" in line and "tomllib" in line
+    ]
+    assert [job for job, _number, _line in readers] == ["build", "build"]
+    file = tomllib.loads(
+        (REPOSITORY_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    )
+    declared = (file.get("project") or file["tool"]["poetry"])["version"]
+    for _job, number, line in readers:
+        assignment, _, command = line.strip().partition("=$(python -c ")
+        assert assignment == "version" and command.endswith(")"), line
+        done = subprocess.run(
+            [sys.executable, "-c", shlex.split(command[:-1])[-1]],
+            cwd=REPOSITORY_ROOT,
+            capture_output=True,
+            text=True,
+        )
+        assert (done.returncode, done.stdout.strip(), done.stderr) == (
+            0,
+            declared,
+            "",
+        ), f"step {number}: {line}"
