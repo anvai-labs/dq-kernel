@@ -443,9 +443,25 @@ Amended 2026-11-29, later: the lock is resolved again once a month.
   there. Held by the workflow's contract, that the download's path is not
   the file the checkout holds, and by a test of the script's reading of
   another path.
-* *Still not seen in GitHub:* a proposing job that ends, and the state of
-  the checks of the pull request it opens. The next run follows the merge
-  of this, and is read and recorded here.
+* *Seen in GitHub, whole.* After the fix, run 46305202615, started by
+  hand on `main` (`c1a8083`), on its first attempt: the resolving job
+  wrote in nine seconds that five packages moved and kept the lock as an
+  artifact of 105,909 bytes; the proposing job fetched it in one,
+  committed (`61e89e1`, by the workflow's own token), pushed, and opened
+  PR #96 with the table.
+* *Its checks waited, as documented.* GitHub started two runs for that
+  pull request -- the lanes, and the Release pre-flight, which starts on
+  a change to `poetry.lock` -- and each ended at once `action_required`:
+  the approval-required state. The merge box read *blocked*. One
+  approval for each, given through the API
+  (`POST …/actions/runs/<id>/approve`), started them as attempt 2: the
+  lanes, 3488 passed, 12 skipped, 5 xfailed on 3.12 and 3467, 21, 5 on
+  3.13, with the dependency review finding no vulnerable package of
+  moderate severity or more; and the pre-flight, which built, attested,
+  signed and checked on the refreshed lock. Merged as `e9cfb2a`. `main`'s
+  own runs on it, the lanes and the pre-flight, were green on their first
+  attempts.
+* *What a person owes it each month:* one approval, and one merge.
 ====
 
 Links: ADR-009; ADR-012; SPEC-008; SPEC-003.
