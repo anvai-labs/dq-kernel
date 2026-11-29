@@ -129,6 +129,8 @@ else:
     file = argv[-1]
     served = file.startswith("pypi:")
     name = file[len("pypi:"):] if served else os.path.basename(file)
+    if served and os.environ.get("FAKE_REFUSE_SERVED"):
+        answer(1, 'Provenance for file "' + name + '" was not found')
     with open(os.environ["FAKE_CALLS"], "a") as calls:
         calls.write(name + "\\n")
     with open(os.environ["FAKE_CALLS"]) as calls:
@@ -349,9 +351,9 @@ class Run:
         return [shlex.split(line[2:]) for line in self.said("$ ")]
 
 
-def run(argv, tools, capsys, *, release=None, waits=None):
+def run(argv, tools, capsys, *, release=None, waits=None, fetch=None):
     """Run the check once with the tools stood in for."""
-    asked = release.fetch if release else unasked
+    asked = fetch or (release.fetch if release else unasked)
     code = check.main(
         argv,
         tools=tools,
@@ -583,6 +585,26 @@ def test_a_directory_that_holds_no_release_is_refused(tmp_path, tools, capsys):
     result = run(argv, tools, capsys)
     assert result.code == 1
     assert result.said("REFUSED", "nowhere is not a directory")
+
+
+@pytest.mark.parametrize(
+    "misnamed, said",
+    [
+        ("wheel.whl", "wheel.whl is not a wheel's name"),
+        ("sdist.tar.gz", "sdist.tar.gz is not an sdist's name"),
+    ],
+)
+def test_a_distribution_whose_name_tells_nothing_is_refused(
+    release, tools, capsys, misnamed, said
+):
+    """The project and the version of a release are read from its files'
+    names: a name that does not parse says neither."""
+    renamed = release.dist / misnamed
+    (release.wheel if misnamed.endswith(".whl") else release.sdist).path.rename(renamed)
+    result = run(check_argv(release), tools, capsys, release=release)
+    assert result.code == 1
+    assert result.said("REFUSED", said), result.out
+    assert release.asked() == []
 
 
 # ------------------------------------------------------- what the tools refuse
@@ -860,6 +882,49 @@ def test_a_release_pypi_never_received_is_refused(release, tools, capsys):
     )
 
 
+def test_pypi_is_asked_nothing_when_there_is_nothing_to_check(tmp_path, tools, capsys):
+    (tmp_path / "dist").mkdir()
+    argv = [
+        "pypi",
+        "--dist",
+        str(tmp_path / "dist"),
+        "--repository",
+        REPOSITORY,
+        "--attempts",
+        "1",
+    ]
+    result = run(argv, tools, capsys)
+    assert result.code == 1
+    assert result.said(
+        "REFUSED", "holds 0 files ending in .whl, where a release has one"
+    )
+
+
+def test_a_release_pypi_holds_but_does_not_serve_is_refused(
+    release, tools, capsys, monkeypatch
+):
+    """Attested as built here, and still not what `pip` would get."""
+    monkeypatch.setenv("FAKE_REFUSE_SERVED", "1")
+    result = run(pypi_argv(), tools, capsys, release=release)
+    assert result.code == 1
+    asked = "pypi: what pip would install, dq_kernel-0.4.0-py3-none-any.whl"
+    assert result.said(asked, "refused on attempt 3 of 3"), result.out
+    assert not result.said("PyPI holds this release")
+
+
+def test_an_answer_from_pypi_that_is_not_a_record_is_refused(release, tools, capsys):
+    """An error page, while PyPI is busy: tried again, then refused."""
+
+    def not_a_record(url, timeout=None):
+        return io.BytesIO(b"<html>maintenance</html>")
+
+    result = run(pypi_argv(), tools, capsys, release=release, fetch=not_a_record)
+    assert result.code == 1
+    asked = "pypi: the publisher of dq_kernel-0.4.0-py3-none-any.whl"
+    assert result.said(asked, "refused on attempt 3 of 3")
+    assert result.said("PyPI could not be asked")
+
+
 def test_the_pypi_negative_test_requires_a_failed_verification(
     release, tools, capsys, monkeypatch
 ):
@@ -1050,3 +1115,22 @@ def test_the_documented_commands_name_this_workflow_at_a_tag():
                 command[command.index("--repository") + 1]
                 == f"https://github.com/{REPOSITORY}"
             )
+
+
+def test_the_notes_refuse_when_the_pins_cannot_be_read(
+    release, tools, capsys, monkeypatch
+):
+    """They tell a reader how to rebuild with the pinned backend."""
+    monkeypatch.setattr(check, "REQUIREMENTS", release.root / "nowhere.in")
+    result = run(notes_argv(release), tools, capsys, release=release)
+    assert result.code == 1
+    assert result.said("REFUSED", "cannot be read")
+    assert not result.said("Rebuilding")
+
+
+def test_the_notes_refuse_without_the_lock(release, tools, capsys):
+    """The SBOM is judged against it before a word is written of it."""
+    release.lock.write_text("not a lock", encoding="utf-8")
+    result = run(notes_argv(release), tools, capsys, release=release)
+    assert result.code == 1
+    assert result.said("REFUSED", "cannot be read as a Poetry lock")

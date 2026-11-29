@@ -326,13 +326,15 @@ def test_the_docs_name_the_jobs_in_the_order_they_run():
 
 
 def test_no_job_holds_a_permission_it_does_not_need():
-    """The workflow's own are the least that signing needs; a job that
-    publishes narrows them to its own."""
+    """The workflow's own are the least that signing needs. Only ``build``
+    signs; every other job narrows them to its own."""
     assert WORKFLOW["permissions"] == {
         "contents": "read",
         "id-token": "write",
         "attestations": "write",
     }
+    assert set(JOBS) - {"build"} == {job for job in JOBS if "permissions" in JOBS[job]}
+    assert JOBS["tools"]["permissions"] == {"contents": "read"}
     assert JOBS["publish-pypi"]["permissions"] == {
         "contents": "read",
         "id-token": "write",
@@ -344,8 +346,5 @@ def test_no_job_holds_a_permission_it_does_not_need():
         "contents": "read",
         "attestations": "read",
     }
-    for job in ("publish-pypi", "verify-pypi", "github-release", "verify-release"):
-        assert (
-            "attestations" not in JOBS[job]["permissions"]
-            or JOBS[job]["permissions"]["attestations"] == "read"
-        )
+    for job in ("tools", "verify-pypi", "github-release", "verify-release"):
+        assert "id-token" not in JOBS[job]["permissions"], f"{job} may mint no token"

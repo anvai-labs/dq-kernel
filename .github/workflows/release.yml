@@ -58,6 +58,9 @@ jobs:
     # there is no identity to sign with.
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # It signs nothing, so it may mint no token and write no attestation.
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
