@@ -2,7 +2,7 @@
 :toc:
 :sectlinks.
 
-Status: Accepted — SBOM and provenance shipped; signature and verify pending +
+Status: Accepted — amended 2026-11-29 with what was measured; the pipeline is specified here and not built yet +
 Date: 2026-09-21 +
 Driven by: TD-PROD-1, ADR-007 (MVP-1); satisfies AWS Marketplace security-
   review expectations (vuln-free artifacts, supply-chain attestations) +
@@ -14,44 +14,339 @@ Every release must carry verifiable supply-chain evidence: consumers and
 marketplace reviewers can prove what was built, from what source, and that
 nobody tampered with it in transit.
 
+== What the release of 0.2.0 shipped
+
+Read on 2026-11-29 from PyPI, from GitHub's attestation service and from run
+39966787754, the release of 0.2.0. It put the wheel and the sdist on PyPI and
+on the GitHub release, and nothing else.
+
+* PyPI holds one attestation for each file, a PyPI publish attestation. Its
+  publisher is this repository's `release.yml`, through the `pypi`
+  environment. PyPI holds no SLSA provenance.
+* GitHub holds one SLSA provenance attestation, for the wheel. The sdist has
+  none.
+* No SBOM was published: the step that made one described the runner's own
+  environment, and nothing uploaded it.
+* Nothing is signed, and nothing verified anything before it was published.
+
+The workflow had four more ways to publish the wrong thing unheard:
+
+* Its tools were installed unpinned on the day (`pip install build
+  cyclonedx-py`), so what built and described the wheel changed with PyPI.
+* The wheel was built by whichever `poetry-core` an isolated build resolved
+  to. CI builds with Poetry 2.5.2, which requires `poetry-core==2.5.0`, so
+  the wheel CI tested and the wheel that shipped were not made by the same
+  tool.
+* The GitHub release was made whether or not PyPI had accepted the files.
+* Nothing looked at what PyPI served afterwards.
+
 == In scope
 
-`release.yml` gains, between build and publish:
+`release.yml` becomes one pipeline: build, attest, sign, verify, publish, and
+verify again.
 
-. **SBOM**: CycloneDX JSON for the built wheel (via `cyclonedx-py`), uploaded
-  beside the distribution.
-. **Provenance**: GitHub Actions artifact attestation (`actions/attest`) —
-  OIDC-based, tying artifacts to this repository and workflow.
-. **Signature**: sigstore keyless signing of the wheel, sdist, and SBOM
-  (`.sigstore` bundles) — no long-lived keys.
-. **Verify step**: a job step that verifies signature + attestation before
-  publishing, so a broken pipeline fails closed.
+. The tools of a release, each pinned by version and by hash in
+  `requirements/release.txt`: `build`, `poetry-core`, `cyclonedx-py`,
+  `sigstore` and `pypi-attestations`. `gh` is the runner's own.
+. A wheel built with `poetry-core==2.5.0`, the backend CI's Poetry requires.
+  The wheel built from the source tree must have the same bytes as the wheel
+  built from the sdist, which is the one published.
+. An SBOM in CycloneDX JSON of what the release depends on as locked: the
+  `main` group with every extra, and nothing of the `dev` group.
+. One SLSA provenance attestation (`actions/attest`) whose subjects are the
+  wheel, the sdist and the SBOM.
+. One Sigstore signature for each of the three (`sigstore sign`): a
+  `<file>.sigstore.json` bundle beside its file.
+. `scripts/check_release.py`, the verify step, and what it refuses.
+. The same check in three more places: in the job that publishes, on what
+  PyPI serves once it has, and on the assets of the GitHub release after they
+  are downloaded again.
+. The commands a user verifies with, written into each release's notes by the
+  code that runs them.
+. The pipeline runs before there is a release: on the pull request that
+  carries it, on `main` each time a change to it lands, and once a week.
 
 == Out of scope
 
 * Container image signing (follows when the container exists, SPEC-024).
 * Private registries or mirrors.
+* SLSA provenance on PyPI. Measured on 2026-11-29: `pip`, `twine`, `build`,
+  `sigstore` and `pypi-attestations` each publish one attestation per file
+  there, the publish attestation their publishing action makes. Provenance
+  stays on GitHub's attestation service, and its bundle is attached to the
+  release.
+* `cosign`. It was not installed where this was measured, so
+  `cosign verify-blob` was not measured and is not documented.
+* An attestation that names the SBOM as a predicate of the wheel
+  (`actions/attest` with `sbom-path`). The SBOM is a signed and attested
+  artifact of its own.
+* Protecting the tag. A tag can be moved by anybody who may push one; a
+  protection rule is a setting of the repository, which is the owner's to
+  change. The check does bind a tag to the version it releases (below).
+* The JVM libraries. Deequ 2.0.21-spark-3.5 and DQDL 1.0.0, the versions CI
+  tests with, are put on a session's `spark.jars` by the user, not shipped by
+  the wheel, so they are not in the SBOM; the release notes say so.
 
 == Contracts
 
-* Artifacts per release: wheel, sdist, `*.cdx.json` (SBOM), `*.sigstore`
-  bundles, provenance attestation — all attached to the GitHub release.
-* Verification command documented in the release notes
-  (`gh attestation verify` / `cosign verify-blob`).
-* No new framework runtime dependency; tooling is workflow-scoped.
+.Artifacts and evidence
+
+* A release carries, on the GitHub release: the wheel, the sdist, the SBOM
+  (`dq-kernel-<version>.cdx.json`), a signature bundle for each of the three,
+  and the provenance bundle (`dq-kernel-<version>.provenance.sigstore.json`).
+* PyPI carries the wheel and the sdist, each with the publish attestation that
+  Trusted Publishing makes for it.
+* A signature bundle lies beside the file it signs under the file's own name,
+  so the documented command needs no path to it.
+
+.What is refused
+
+* Nothing is published unless every artifact's signature and provenance have
+  been verified in the run, against this workflow's own identity:
+  `https://github.com/<repository>/.github/workflows/release.yml@<ref>`,
+  issued by GitHub's OIDC issuer. The identity is computed from the run,
+  never read back from a certificate or from a tool.
+* On a tag, the identity must name that tag, and the tag must be `v<version>`
+  of the files being released. A tag that names another version publishes
+  nothing.
+* The wheel and the sdist must carry the same version; the SBOM must be
+  CycloneDX, name that version, and hold only components of the `main` group.
+* The verify step fails closed: a file without its bundle is refused before
+  any tool runs; a tool that exits with anything but success fails the step.
+* The negative test is held to what it proves. For each artifact, a copy
+  with one byte appended goes through each check exactly as the artifact did:
+  the same command with the file swapped, and for the signature the
+  artifact's real bundle beside the copy under the copy's name. Each check
+  must refuse the copy with the exit status of a failed verification, and
+  only after the artifact itself has passed that check. A usage error does
+  not count.
+
+.Verifying
+
+* The documented commands are `pypi-attestations verify pypi`,
+  `sigstore verify identity` and `gh attestation verify`. They are written by
+  the same functions that run them, so the notes cannot drift from the run.
+* Each command is run by the release on the real release: on what PyPI
+  serves, and on the GitHub release's assets downloaded again.
+* Every release's notes carry the commands with the release's own identity,
+  tag and source commit filled in.
+
+.Tooling
+
+* No new runtime dependency. The tools of a release are workflow-scoped and
+  installed with `pip install --require-hashes`; nothing under `dq/` imports
+  them.
+* The pinned file is installed, with its hashes, before anything else in the
+  pipeline, on every event and for every author: a pull request that bumps a
+  tool shows there whether the file still installs.
+* `gh` is the one exception to pinning: it is the runner's own, and its
+  version follows the runner image. The weekly run on `main` exists to catch
+  a change under the pipeline between releases.
 
 == Acceptance gates
 
 * G1 — A release run produces signed artifacts with attestations verifiable
   via the documented commands.
-* G2 — A tampered artifact fails the verify step (negative test executed
-  once during rollout and recorded in the run log).
+* G2 — A tampered artifact fails the verify step, and as a failed
+  verification rather than a missing file: the negative test runs on every
+  pipeline run, and its result is in the run log.
+* G3 — In the release run, what PyPI serves and what the GitHub release
+  serves are each verified with the documented commands.
 
 == Progress
 
-* [ ] G1 — `.github/workflows/release.yml` already generates the CycloneDX
-  SBOM and the build-provenance attestation (shipped in 0.2.0); the sigstore
-  signature and the documented verification commands are missing
-* [ ] G2 — no verify step exists yet
+* [ ] G1 — needs a tag: the first release made by the pipeline specified here
+* [ ] G2 — `scripts/check_release.py` is not built yet
+* [ ] G3 — nothing looks at PyPI or at the release's assets after publishing
 
 Links: TD-PROD-1; ADR-007; SPEC-024.
+
+== The pipeline
+
+One workflow, `release.yml`, run on a tag `v*`, on a pull request that changes
+it or what it reads, on a push to `main` that does, and once a week on `main`.
+Only a tag publishes.
+
+`tools`:: every event, every author. Installs `requirements/release.txt` with
+`--require-hashes` and prints what it resolved to.
+
+`build`:: needs `tools`. Runs where there is an OIDC token to sign with: a
+tag, `main`, and a pull request from a branch of this repository that is not
+Dependabot's.
+
+. `python -m build --no-isolation`: the sdist, then the wheel from it.
+. Build the wheel from the source tree too, and require the same bytes.
+. `cyclonedx-py poetry --only main --all-extras`, with `SOURCE_DATE_EPOCH` set
+  to the commit's time: the SBOM, reproducible for a commit.
+. `actions/attest` over the three artifacts: one provenance attestation. Its
+  bundle is kept beside the release.
+. `sigstore sign` over the three.
+. `scripts/check_release.py check`, with the negative test.
+. Upload `dist/` and `release/`.
+
+`publish-pypi` (a tag only):: needs `build`; downloads both, runs the same
+check on what it is about to publish, then hands the publishing action a
+directory holding only the wheel and the sdist.
+
+`verify-pypi`:: needs `publish-pypi`; `scripts/check_release.py pypi`.
+
+`github-release`:: needs `build` and `verify-pypi`; attaches every file of
+both directories, with notes written by `scripts/check_release.py notes`.
+
+`verify-release`:: needs `github-release`; downloads the release's assets
+into one directory and runs `check` on them with the attached provenance
+bundle, and the documented PyPI commands on what PyPI serves.
+
+== What was measured
+
+[NOTE]
+====
+Each verifier was run on 2026-11-29 with real material: `sigstore` 4.6.0 and
+`pypi-attestations` 0.0.32, the versions the pipeline pins, and `gh` 2.104.0,
+the version on the machine that measured. The `sigstore` rows were measured
+on Sigstore's staging instance, with a bundle the sigstore-python project
+keeps for its own tests; the code path differs from production only in the
+trust root. The other two were measured on production, with the release of
+0.2.0.
+
+[cols="2,1,3",options="header"]
+|===
+| What is wrong with the file | Exit | What the tool says
+
+| `sigstore verify identity`
+| 0
+| `OK: <file>`
+
+| its bytes
+| 1
+| `Bundle message digest mismatch`
+
+| the expected identity, or the expected issuer
+| 1
+| `Certificate's SANs do not match`; `Certificate's OIDCIssuer does not match`
+
+| *no bundle beside it and none given*
+| *2*
+| `Missing verification materials for <file>: <file>.sigstore.json`
+
+| the file does not exist
+| 2
+| `invalid file_or_digest value`
+
+| `gh attestation verify`
+| 0
+| nothing
+
+| its bytes: no attestation names their digest
+| 1
+| `Error: HTTP 404: Not Found`
+
+| the identity, the issuer, the repository or `--source-digest`
+| 1
+| `Error: verifying with issuer "sigstore.dev"`; a wrong source digest names both digests
+
+| `pypi-attestations verify pypi`
+| 0
+| `OK: <file>`
+
+| its bytes
+| 1
+| `subject does not match distribution digest`
+
+| no attestation on PyPI
+| 1
+| `Provenance for file "<file>" was not found`
+
+| another repository in `--repository`
+| 1
+| `provenance was signed by repository "a/b", expected "c/d"`
+|===
+
+* The exit status 2 of `sigstore` is its answer to any misuse of the command
+  line. A negative test that asked only for a non-zero status would pass on a
+  changed copy whose bundle was missing, which proves nothing: the check
+  requires 1.
+* `sigstore verify identity` given several files stops at the first that
+  fails. `gh attestation verify` and `pypi-attestations verify pypi` take one
+  file, so the check runs each file on its own, and the log names the file
+  that failed.
+* `pypi-attestations` reads a distribution's name from its file name: a copy
+  called something else is refused for its name, not its bytes.
+* `gh attestation verify` finds attestations by the digest of the file it is
+  given, so a changed file and a file nobody attested read the same. The
+  artifact passing first is what tells them apart.
+* `pip` 26.3 has no option that checks an attestation, in its help, its
+  configuration or its documentation. PyPI's own documentation names
+  `pypi-attestations` as the command for a consumer.
+* The bundle sigstore-python keeps in its own test assets, made in April
+  2023, still verifies with sigstore 4.6.0, on the staging instance that
+  signed it.
+====
+
+[NOTE]
+====
+The SBOM. `cyclonedx-py` 1.0.1 cannot read a built wheel: it reads a Poetry
+project and its lock, or a requirements file, or an environment. Its Poetry
+command takes every group by default. At commit `195ad65` that gave 117
+components, and pytest, black, flake8, coverage, hypothesis and bandit came
+out unscoped, which in CycloneDX means required. With `--only main
+--all-extras` it gives 73, exactly the lock's `main` group: 24 required and
+49 with the scope `optional`, each with a purl, its distribution hashes and
+the property `cdx:poetry:group: main`. With `--output-reproducible` two runs
+are byte-identical and the timestamp is dropped; with `SOURCE_DATE_EPOCH` set
+to the commit's time the timestamp is kept and the file still depends on the
+commit alone. The command needs no Poetry installed.
+====
+
+[NOTE]
+====
+The build is reproducible. At commit `195ad65`, with `poetry-core==2.5.0`,
+two builds from two copies of the tree gave the same wheel
+(`310b20d1…`) and the same sdist (`f8b6e9b5…`); the wheel built from the
+tree equals the one built from the sdist; and `poetry build` with Poetry
+2.5.2, which is how CI builds, gave both digests again. The backend stamps
+no time of its own. Measured on macOS; the pipeline prints the digests of
+each release, from which the same can be checked on the runner.
+====
+
+[NOTE]
+====
+The pinned actions, read at the commits the workflow names:
+
+* `actions/attest-build-provenance` v4.2.2 is a wrapper on `actions/attest`
+  v4.2.1, and its README asks new implementations to use `actions/attest`.
+  Given several subjects, it writes one attestation naming all of them, and
+  leaves the bundle on disk (`bundle-path`).
+* `pypa/gh-action-pypi-publish` runs `twine check` and `twine upload` over
+  every file of the directory it is given, so the SBOM and the bundles cannot
+  lie in `dist/`. Its `attestations` input is on by default and makes one
+  publish attestation per file; it has nothing to do with provenance.
+* Dependabot's pip ecosystem, read in its source (`shared_file_fetcher.rb`
+  and `file_updater/requirement_replacer.rb`): it fetches a `.txt` file in
+  any directory one level below the one it is pointed at, and when it bumps a
+  requirement that carries hashes it replaces them with the new version's. So
+  the existing entry for `/` keeps `requirements/release.txt` fresh with no
+  change to its configuration. A bump that leaves two pinned packages unable
+  to agree is caught by the `tools` job, which installs the file.
+====
+
+== Decisions
+
+* `sigstore` is sigstore-python, not `cosign`: it installs from the same
+  pinned requirements as the rest, takes the runner's OIDC by itself, and
+  verifies with the same identity it signs with. Its bundle for a file is
+  written beside the file, which is where it is read from.
+* One attestation for three subjects, not three attestations: that is what
+  the action writes for a list of subjects, and `gh attestation verify` finds
+  it for each file by the file's digest.
+* The provenance check in `build` and `publish-pypi` is answered by GitHub's
+  attestation service and pins the source commit. In `verify-release` it is
+  answered by the attached bundle, which is all a user who downloaded the
+  assets has.
+* The publishing action is handed a directory of its own: `twine` would
+  refuse the bundles, and the bundles stay beside their files for the check.
+* GitHub does not issue an OIDC token to a pull request from a fork, and
+  Dependabot's pull requests run as a fork's does (GitHub's documentation;
+  not measured here). So `build`
+  does not run for them, `tools` does, and the pipeline runs on `main` when
+  they merge.
