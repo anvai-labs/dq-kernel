@@ -378,6 +378,13 @@ uv pip compile --universal --python-version 3.12 --generate-hashes \
 Dependabot proposes the bumps. The wheel a release ships is built by the `poetry-core` the file
 pins, the one CI's Poetry requires, and is reproducible from the tag.
 
+Once a month, on the first, the `Lock refresh` workflow resolves `poetry.lock` again and opens one
+pull request with what moved (`scripts/refresh_lock.py`). Dependabot asks for a direct dependency;
+this asks for the rest of the lock. Its checks wait for you: a pull request that a workflow opens
+with its own token gets its runs in an approval-required state, so someone with write access starts
+them with *Approve workflows to run* on the pull request. Merge it when `build` is green, as any
+other. The workflow can also be started by hand, from *Actions*.
+
 ## Questions?
 
 If you have questions, feel free to:

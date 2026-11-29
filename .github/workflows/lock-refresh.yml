@@ -1,0 +1,97 @@
+name: Lock refresh
+
+# Once a month the lock is resolved again from pyproject.toml, and what moved
+# is put to the repository as one pull request, to be merged like any other:
+# by its lanes' word. Dependabot asks for a direct dependency when a newer
+# release fits its constraint; this asks for the rest of the lock, a
+# transitive dependency whose constraint never moved.
+#
+# Two jobs, because resolving a lock runs other people's code. Poetry builds
+# the metadata of a package that has no wheel, and so runs whatever that
+# package's build file says -- and this resolves the newest releases,
+# whatever they are. The job that resolves holds a token that can read. The
+# job that can write runs nothing of anyone else's: git, and gh.
+#
+# The pull request is opened with the workflow's own token, which holds no
+# secret. GitHub starts no workflow for what that token does, with one
+# exception, used here: a pull request it opens gets its runs in an
+# approval-required state, which someone with write access starts. So no
+# credential lives longer than the job that made it, and nothing merges
+# without the lanes' word.
+# https://docs.github.com/en/actions/concepts/security/github_token
+
+on:
+  schedule:
+    - cron: "47 6 1 * *" # the first of each month, 06:47 UTC
+  workflow_dispatch:
+
+# Nothing by default: each job asks for what it alone needs.
+permissions: {}
+
+# A month's run must not race one started by hand.
+concurrency:
+  group: lock-refresh
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    name: Resolve the lock again
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      moved: ${{ steps.lock.outputs.moved }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install Poetry
+        run: pip install poetry==2.5.2
+      - name: Resolve the lock again
+        id: lock
+        # The script's exit codes: 0, the lock moved; 3, it did not, which
+        # is not a failure; anything else is.
+        run: |
+          code=0
+          python scripts/refresh_lock.py lock || code=$?
+          case "$code" in
+            0) echo "moved=yes" >> "$GITHUB_OUTPUT" ;;
+            3) echo "The lock is current: nothing to put to the repository." >> "$GITHUB_STEP_SUMMARY" ;;
+            *) exit "$code" ;;
+          esac
+      - name: Keep the resolved lock for the job that puts it to the repository
+        if: steps.lock.outputs.moved == 'yes'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lock
+          path: poetry.lock
+          retention-days: 1
+          if-no-files-found: error
+
+  propose:
+    name: Put what moved to the repository
+    needs: resolve
+    if: needs.resolve.outputs.moved == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # The credentials are kept here, and only here: the push below uses
+      # them. This job runs nothing but git and gh.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lock
+          path: poetry.lock
+      - name: Commit it, push it, open the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/refresh_lock.py propose
+          --run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

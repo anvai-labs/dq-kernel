@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The lock is resolved again once a month** (SPEC-009). The `Lock refresh`
+  workflow resolves `poetry.lock` on the first of each month and opens one
+  pull request with what moved, for the lanes to judge: Dependabot asks for a
+  direct dependency when a newer release fits its constraint, and nothing had
+  asked for the rest of the lock. It holds no credential -- the pull request's
+  checks wait for an approval from someone with write access -- and it merges
+  nothing.
+
 ### Fixed
 
 - **A CI lane's JARs are held to a digest and come from more than one host**
