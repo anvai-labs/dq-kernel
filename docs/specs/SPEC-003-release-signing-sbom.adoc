@@ -109,6 +109,10 @@ verify again.
 * On a tag, the identity must name that tag, and the tag must be `v<version>`
   of the files being released. A tag that names another version publishes
   nothing.
+* The changelog must have a dated section for the version the files carry
+  (`## [<version>] - YYYY-MM-DD`). A release says what it changed, and this
+  is asked before anything is published, where it can still stop one: not
+  only where the notes are written, which is after PyPI has the files.
 * The wheel and the sdist must carry the same version; the SBOM must be
   CycloneDX and name that version, and hold the `main` group of the lock
   exactly: no package the lock keeps out of that group, and none of it left
@@ -131,7 +135,8 @@ verify again.
 * Each command is run by the release on the real release: on what PyPI
   serves, and on the GitHub release's assets downloaded again.
 * Every release's notes carry the commands with the release's own identity,
-  tag and source commit filled in.
+  tag and source commit filled in, and say where the changes are written: the
+  changelog's section for the version, at the tag.
 
 .Tooling
 
@@ -193,6 +198,11 @@ Dependabot's.
 . `sigstore sign` over the three.
 . `scripts/check_release.py check`, with the negative test.
 . Upload `dist/` and `release/`.
+
+Before any tool is asked anything, the check refuses a release that is not
+whole, whose identity is not this run's, whose tag does not name the
+version of its files, whose SBOM is not of the lock's `main` group, or whose
+version has no dated section in the changelog.
 
 `publish-pypi` (a tag only):: needs `build`; downloads both, runs the same
 check on what it is about to publish, then hands the publishing action a
@@ -381,6 +391,15 @@ The pipeline's first real runs: 46250150703 and 46250163681, on pull request
   quoted in the log came out cut in the middle of a word: `sigstore` lays
   its output out for a terminal and wraps at 80 columns without one, so the
   tools are told a wide one.
+* Before the first tag, one more refusal was added. The notes said how to
+  verify a release and not what it had changed, and nothing asked whether
+  the changelog had a section for the version being released: `main` was at
+  that moment a changelog with a `[0.3.0]` section and files about to say
+  0.4.0. The check asks now, and the notes point at the section. Of the
+  check's mutants one survived its first tests, the one that lets any
+  version's section do: the tests had no case of a changelog that notes
+  another version and not this one, which is exactly that state of `main`.
+  There is one now, and it is caught.
 ====
 
 == Decisions
