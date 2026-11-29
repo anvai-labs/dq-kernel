@@ -1351,6 +1351,71 @@ full-table semantics remain future modes. Reading requires the table
 property `delta.enableChangeDataFeed=true`; outside Databricks/EMR
 install the `delta` extra for the Delta data source.
 
+== Releases and verifying them
+
+One workflow, `.github/workflows/release.yml`, makes a release, and it publishes nothing it has not
+verified. On a tag it builds the wheel and the sdist with tools pinned by hash (`requirements/release.in`),
+and checks that the wheel built from the sdist is the wheel built from the source tree, byte for byte. It
+writes an SBOM of what the release depends on as locked, has GitHub attest that it built the wheel, the sdist
+and the SBOM, signs each of the three with Sigstore, and then checks all of it: every file signed by the
+workflow's own identity,
+`https://github.com/anvai-labs/dq-kernel/.github/workflows/release.yml@refs/tags/<tag>`; every file attested
+as built from the tagged commit; and a copy of each file with one byte appended refused. The tag must be
+`v<version>` of the files, or nothing is published. The same check runs in the job that publishes, on what PyPI
+serves once it has, and on the release's assets downloaded again. The workflow also runs without publishing
+when it changes and once a week, so that a release is never the first run since something under it moved.
+
+=== Verifying a release
+
+`pip` does not check attestations. Three commands do, and each names the signer, so a file signed by anybody
+else fails, whoever uploaded it. They are given here for the release 0.4.0; each release's notes carry its own,
+written by the same code that runs them.
+
+What `pip` would install, as PyPI holds it (`pip install pypi-attestations` first). An `OK:` line for each
+means PyPI's copy carries an attestation signed by this repository's release workflow:
+
+[source,console]
+----
+pypi-attestations verify pypi --repository https://github.com/anvai-labs/dq-kernel pypi:dq_kernel-0.4.0-py3-none-any.whl
+pypi-attestations verify pypi --repository https://github.com/anvai-labs/dq-kernel pypi:dq_kernel-0.4.0.tar.gz
+----
+
+The release's assets, on GitHub (`pip install sigstore` first): download every asset into one directory, so
+that each signature (`*.sigstore.json`) lies beside the file it signs:
+
+[source,console]
+----
+sigstore verify identity --cert-identity https://github.com/anvai-labs/dq-kernel/.github/workflows/release.yml@refs/tags/v0.4.0 --cert-oidc-issuer https://token.actions.githubusercontent.com dq_kernel-0.4.0-py3-none-any.whl
+gh attestation verify dq_kernel-0.4.0-py3-none-any.whl --repo anvai-labs/dq-kernel --cert-identity https://github.com/anvai-labs/dq-kernel/.github/workflows/release.yml@refs/tags/v0.4.0 --cert-oidc-issuer https://token.actions.githubusercontent.com --bundle dq-kernel-0.4.0.provenance.sigstore.json
+sigstore verify identity --cert-identity https://github.com/anvai-labs/dq-kernel/.github/workflows/release.yml@refs/tags/v0.4.0 --cert-oidc-issuer https://token.actions.githubusercontent.com dq_kernel-0.4.0.tar.gz
+gh attestation verify dq_kernel-0.4.0.tar.gz --repo anvai-labs/dq-kernel --cert-identity https://github.com/anvai-labs/dq-kernel/.github/workflows/release.yml@refs/tags/v0.4.0 --cert-oidc-issuer https://token.actions.githubusercontent.com --bundle dq-kernel-0.4.0.provenance.sigstore.json
+sigstore verify identity --cert-identity https://github.com/anvai-labs/dq-kernel/.github/workflows/release.yml@refs/tags/v0.4.0 --cert-oidc-issuer https://token.actions.githubusercontent.com dq-kernel-0.4.0.cdx.json
+gh attestation verify dq-kernel-0.4.0.cdx.json --repo anvai-labs/dq-kernel --cert-identity https://github.com/anvai-labs/dq-kernel/.github/workflows/release.yml@refs/tags/v0.4.0 --cert-oidc-issuer https://token.actions.githubusercontent.com --bundle dq-kernel-0.4.0.provenance.sigstore.json
+----
+
+Each `sigstore` line proves that the file's bytes were signed by that identity. Each `gh` line proves that
+the file was built by it, from this repository. To have GitHub's attestation service answer instead of the
+attached bundle, and to require the commit, replace `--bundle dq-kernel-0.4.0.provenance.sigstore.json` with
+`--source-digest <commit>`.
+
+The build is reproducible: from the tag, `python -m build --no-isolation` with `poetry-core==2.5.0` gives the
+wheel and the sdist with the digests in the release's notes. The SBOM (`dq-kernel-<version>.cdx.json`) lists
+what the release depends on as locked; the JVM libraries a Spark session takes from its own `spark.jars` are
+not in it. link:specs/SPEC-003-release-signing-sbom.adoc[SPEC-003] says what was measured, and what was decided.
+
+=== Making a release
+
+Everything a release contains reaches `main` by pull request first. Then:
+
+. One pull request names the version: `version` in `pyproject.toml`, and the changelog's `Unreleased` section
+  under a heading of its own.
+. Tag the commit that pull request leaves on `main`: `git tag -a v0.4.0 -m "v0.4.0"`, then
+  `git push origin v0.4.0`. The tag must be `v<version>`: another name publishes nothing.
+. Read the run the tag starts. Its jobs are, in order: `tools`, `build`, `publish-pypi`, `verify-pypi`,
+  `github-release`, `verify-release`. The release exists when `verify-release` is green.
+. A version is published once. A run that fails after `publish-pypi` is rerun for the jobs that failed
+  (`gh run rerun <id> --failed`); the tag is never moved.
+
 == Tests and CI
 
 CI runs the Spark-backed test suite on Python 3.12 and 3.13 with Java 17. It rejects missing tests,

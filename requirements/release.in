@@ -1,0 +1,30 @@
+# The tools of a release, for .github/workflows/release.yml. The workflow
+# installs them with `pip install --require-hashes -r requirements/release.txt`,
+# which this file is compiled into by:
+#
+#     uv pip compile --universal --python-version 3.12 --generate-hashes \
+#         --output-file=requirements/release.txt requirements/release.in
+#
+# Each is pinned exactly. The tools that build, describe, sign and verify a
+# release do not change from one release to the next without a change here,
+# which is reviewed like any other; Dependabot proposes the bumps.
+#
+# Nothing of dq-kernel depends on any of them, and they are not in poetry.lock:
+# what the library resolves and what a release is made with never move each
+# other.
+
+# Builds the sdist and the wheel with the backend below (`build --no-isolation`).
+build==1.6.1
+
+# The backend that builds them: the version Poetry 2.5.2 requires exactly,
+# with which CI builds the wheel it tests. With it the build is reproducible.
+poetry-core==2.5.0
+
+# Writes the release's SBOM from pyproject.toml and poetry.lock.
+cyclonedx-py==1.0.1
+
+# Signs the wheel, the sdist and the SBOM, and verifies the signatures.
+sigstore==4.6.0
+
+# Verifies the attestations PyPI holds for what was published.
+pypi-attestations==0.0.32

@@ -340,6 +340,44 @@ Business-rule constraints can be added to the BusinessrulesEngine in `dq/engine/
 3. Add tests
 4. Document the constraint and its configuration options
 
+## Releasing
+
+A release is made by one workflow, `.github/workflows/release.yml`, from a tag, and it publishes
+nothing it has not verified. What it does, and what each step proves, is under "Releases and
+verifying them" in `docs/index.adoc`; the decisions and the measurements behind it are in
+`docs/specs/SPEC-003-release-signing-sbom.adoc`.
+
+Everything a release contains reaches `main` by pull request first. Then:
+
+1. One pull request names the version: `version` in `pyproject.toml`, and the changelog's
+   `Unreleased` section under a heading of its own.
+2. Tag the commit that pull request leaves on `main`, and push the tag:
+
+   ```bash
+   git tag -a v0.4.0 -m "v0.4.0"
+   git push origin v0.4.0
+   ```
+
+   The tag must be `v<version>` of the files. Another name publishes nothing: the workflow's
+   check refuses it before anything leaves the build.
+3. Read the run the tag starts. Its jobs are, in order: `tools`, `build`, `publish-pypi`,
+   `verify-pypi`, `github-release`, `verify-release`. The release exists when `verify-release`
+   is green.
+4. A version is published once. A run that fails after `publish-pypi` is rerun for the jobs
+   that failed (`gh run rerun <id> --failed`); the tag is never moved.
+
+The workflow also runs without publishing when it changes, or what it reads, and once a week,
+so that a release is never the first run since something under it moved. Its tools are pinned
+in `requirements/release.in` and compiled into `requirements/release.txt`:
+
+```bash
+uv pip compile --universal --python-version 3.12 --generate-hashes \
+    --output-file=requirements/release.txt requirements/release.in
+```
+
+Dependabot proposes the bumps. The wheel a release ships is built by the `poetry-core` the file
+pins, the one CI's Poetry requires, and is reproducible from the tag.
+
 ## Questions?
 
 If you have questions, feel free to:
