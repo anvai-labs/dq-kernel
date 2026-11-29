@@ -249,4 +249,105 @@ Amended 2026-11-28, at night: what else a test leaves behind.
   it -- and PR #84 is what lets the JVM make such a call in the suite.
 ====
 
+[NOTE]
+====
+Amended 2026-11-29, after the release: three things a red run showed about
+the lanes.
+
+* Run 46258138506, attempt 1 (PR #91, whose diff touches no download), went
+  red before a test ran. `poetry install` had finished; the Deequ JAR
+  download answered `429` eight times across 2 min 07 s -- curl's backoff of
+  1, 2, 4, 8, 16, 32 and 64 s -- and stopped at its cap. The lane on 3.13
+  was served in the same minute, and was cancelled by the matrix. A rerun
+  was green. The two minutes above were written for a bad minute. This was
+  not one.
+* *Maven Central now limits consumption*, by the traffic it sees from "your
+  organization, network, provider, platform, toolchain, or shared egress
+  path" -- a hosted runner is one -- and says of it: "In most cases, the
+  right answer is not to retry harder", but to cache what has been
+  retrieved (https://central.sonatype.org/faq/429-error). Its thresholds
+  "will move downward".
+* *So the JARs have a second host.* After curl's retries, a host that has
+  not given the JAR -- the bytes pinned for it, and nothing else -- is not
+  asked again: the same path is asked of Google's mirror of Maven Central,
+  which holds the same bytes. Not giving the JAR is no answer, a 429, an
+  error of its own, a 403, which a limit kept too long can become, a
+  transfer cut short, or other bytes than the pinned ones. Only a 404 is
+  final: the JAR is not there.
+* *Nothing had held a host to the JAR it answered:* a lane tested against
+  whatever bytes came back. Each JAR is now pinned by one sha256, read from
+  what Maven Central served and equal to the `.sha1` it publishes beside
+  the file; the mirror serves the same bytes. The pinned bytes are what
+  tells whether a host has given the JAR: a host that answers others has
+  not, and the other host is asked, its answer held to the same digest.
+* *A transfer cut short had to be measured to be believed.* It is curl's
+  exit 18 (a connection reset, 56); curl does not retry it; and the status
+  curl reports is the 200 it was answered. By the status alone the step
+  could not tell it from the JAR. The first step written checked the
+  digest once, after asking both hosts, and so stopped on a cut transfer:
+  a red lane on a network blip, with the other host holding the file. The
+  second read curl's exit status beside the status; the third, the one
+  here, reads neither: it asks each host the one question that matters,
+  whether the pinned bytes have arrived, to which a cut transfer and
+  another file are the same answer. Measured the same way: curl retries a
+  429 and a 5xx, and a 403 not at all.
+* *Measured, and held,* by running the step as each lane holds it against
+  a local remote, with only the addresses, the digests and the cap changed
+  (`dq/tests/test_ci_workflow_contract.py`): a bad minute at the first host
+  is retried there and the other is never asked; a 429, a 503 or a 403 for
+  good there ends in the other being asked, once, and is reported as the
+  refusal it is; a download cut short there, or other bytes than the
+  pinned ones, ends the same way; what such an answer left on disk is not
+  left, by whichever way the step then ends; where no host gives the
+  pinned bytes the step says so and nothing is left; a 404 is one request;
+  two hosts down leave nothing. The pinned digests are read from the JARs
+  a lane has just downloaded, by `hashlib` and not by the tool that
+  checked them.
+* *The mutants wrote the step.* Twenty-one ways it could regress -- eleven
+  of its behaviour, ten of the words both lanes are held to -- were put
+  back, one at a time, and each fails a test. Three times one survived the
+  tests of its day, and each time the step changed: a clean-up after a
+  failed download that no flow needed, until the digest came to be asked
+  of each host; a branch that set a status on failure, which could never
+  change what the step did; and a check of whether curl had finished,
+  which the digest had made dead text. A guard without a test is either
+  measured or removed.
+* *Two tests had been skipped in every CI run.* Recounting PR #91's tests
+  found them: `test_against_the_real_checker[recovers]` and
+  `[stays-down]`, which run the real `lychee` against a remote on a bad
+  half hour -- "needs lychee". The checker was downloaded by the job that
+  checks the links, and never by the job that runs the tests: so the proof
+  that the check retries a remote's bad half hour, and only that, had run
+  by hand, and nowhere else. Each test lane now fetches the checker before
+  its tests -- the link check's own download, line for line, and the same
+  archive -- and tells pytest where it is. Held by
+  `test_each_test_lane_gives_the_link_check_s_tests_the_real_checker`; ten
+  ways the lanes could be given another checker, or none, each fail it.
+* *The suite grew into its limit.* The test step's `timeout-minutes: 10`
+  is the guard that ended the hang above. Its own duration, the fastest
+  and the slowest pull-request run of a day: 1.9 and 4.3 minutes on
+  2026-11-27; 3.2 and 7.0 on 2026-11-28; 3.9 and 7.1 on 2026-11-29 -- the
+  slowest at 71% of the limit, with M5 still to land. Timed on a replica
+  of the lane: the minutes are the tests' own. The 427 calls over a tenth
+  of a second are 83% of the wall, fixtures under 2%, no file more than
+  14%; the slowest are two streaming tests, at 12 s, that start a session
+  of their own. Nothing is there to take out, so the limit follows the
+  suite: the step's is three times the slowest run read, 20 minutes; the
+  job's leaves room for the install and for a download that waits at both
+  hosts, 30. Held by `test_the_hang_guard_sits_well_above_the_suite`; four
+  ways it could be lowered each fail it.
+* Still so, and recorded rather than hidden: twelve tests of the SQL sink
+  against a real PostgreSQL run only where `DQ_TEST_POSTGRES_URL` names
+  one, as SPEC-007 says. No lane has a PostgreSQL, and no driver is in the
+  lock.
+* *How to apply:* a lane that fetches something fetches it from more than
+  one place, holds it to a digest, and fails with nothing left behind; and
+  what a tool reports is measured, not assumed -- curl's status for a
+  transfer that did not finish is the status it was answered. A test that
+  needs a tool is given it by the job that runs it, and a skip count is
+  read: one that reads the same in CI and in a replica hides nothing. A
+  timeout written when the suite was smaller is re-read whenever the suite
+  grows.
+====
+
 Links: ADR-009; ADR-012; SPEC-008; SPEC-003.
