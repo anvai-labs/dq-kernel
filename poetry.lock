@@ -740,22 +740,6 @@ files = [
 ]
 
 [[package]]
-name = "cron-schedule-triggers"
-version = "0.0.11"
-description = "Cron Schedule Triggers ~ A library for determining Quartz Cron schedule trigger dates."
-optional = true
-python-versions = ">=3.6"
-groups = ["main"]
-markers = "extra == \"cron\" or extra == \"databricks\""
-files = [
-    {file = "cron-schedule-triggers-0.0.11.tar.gz", hash = "sha256:63bce533ae20599179f3a5f29c27aa1884740dfbf9e5144bf0e2e5f73892a6cb"},
-    {file = "cron_schedule_triggers-0.0.11-py3-none-any.whl", hash = "sha256:3706a69a78956809797e6c11f0b0354e0429ccc2a29a40027518a4a5441a5802"},
-]
-
-[package.dependencies]
-pytz = "2019.3"
-
-[[package]]
 name = "cryptography"
 version = "50.0.2"
 description = "cryptography is a package which provides cryptographic recipes and primitives to Python developers."
@@ -2983,19 +2967,6 @@ files = [
 dev = ["black", "build", "mypy", "pytest", "pytest-cov", "setuptools", "tox", "twine", "wheel"]
 
 [[package]]
-name = "pytz"
-version = "2019.3"
-description = "World timezone definitions, modern and historical"
-optional = true
-python-versions = "*"
-groups = ["main"]
-markers = "extra == \"cron\" or extra == \"databricks\""
-files = [
-    {file = "pytz-2019.3-py2.py3-none-any.whl", hash = "sha256:1c557d7d0e871de1f5ccd5833f60fb2550652da6be2693c1e02300743d21500d"},
-    {file = "pytz-2019.3.tar.gz", hash = "sha256:b02c06db6cf09c12dd25137e563b31700d3b80fcc4ad23abb7a315f2789819be"},
-]
-
-[[package]]
 name = "pywin32-ctypes"
 version = "0.2.3"
 description = "A (partial) reimplementation of pywin32 using ctypes/cffi"
@@ -3904,8 +3875,8 @@ type = ["pytest-mypy (>=1.0.1) ; platform_python_implementation != \"PyPy\""]
 [extras]
 arrow = ["pyarrow"]
 aws = ["boto3"]
-cron = ["cron-schedule-triggers"]
-databricks = ["cron-schedule-triggers", "databricks-sdk"]
+cron = []
+databricks = ["databricks-sdk"]
 deequ = ["pydeequ"]
 delta = ["delta-spark", "pyspark"]
 dqx = ["databricks-labs-dqx"]
@@ -3918,4 +3889,4 @@ sqlalchemy = ["sqlalchemy"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.14"
-content-hash = "3560048a62ec0867ca9fb67555df74678b866681ec5d2ab3e696f030d4575fb1"
+content-hash = "b39fa20a2c7980f753b60c5d4c3a71647e6a0f98b1ef840669f1312473e2414c"
