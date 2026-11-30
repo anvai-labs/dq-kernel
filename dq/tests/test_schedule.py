@@ -179,6 +179,17 @@ def test_an_expression_that_is_not_text_is_refused():
         schedule.Quartz(None)
 
 
+def test_a_refused_schedule_is_a_configuration_error_as_the_kernel_means_it():
+    """As `HarvestError` is: the schedule is to be fixed, not the data, and
+    a command that meets it exits 2. A limit set by the caller is not
+    configuration."""
+    from dq.exceptions import ConfigurationError, DQFrameworkError
+
+    assert issubclass(schedule.NotQuartz, ConfigurationError)
+    assert issubclass(schedule.NoTimeZone, ConfigurationError)
+    assert not issubclass(schedule.TooManyFires, DQFrameworkError)
+
+
 # --------------------------------------------------------- daylight saving time
 
 

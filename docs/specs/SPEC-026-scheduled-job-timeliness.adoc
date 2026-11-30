@@ -101,7 +101,9 @@ stream, as the decision already asks.
   range (`0` for Sunday is out of range), `?` anywhere but in a day
   field or in both, a day-of-month and a day-of-week both given -- `*`
   counts as given --, `L` in a list, and more than one `#`. The reason
-  is Quartz's.
+  is Quartz's. `NotQuartz` and `NoTimeZone` are
+  `ConfigurationError`s, as the kernel means it: the schedule is to be
+  fixed, not the data.
 * *Daylight saving time, as Quartz answers it.* A reading of the clock
   that does not exist is skipped, whatever its minute: an hourly job of
   New York fires 23 times on the night its clock skips an hour. A

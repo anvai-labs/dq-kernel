@@ -6,7 +6,7 @@ Status: Maintained by contract test (U7/TD-PROD-5) +
 Date: 2026-09-21
 
 This catalog maps every fail-closed boundary to its cause and remediation.
-The framework raises 330 raise sites across the modules below; the contract
+The framework raises 331 raise sites across the modules below; the contract
 test `dq/tests/test_error_catalog.py` keeps module coverage and exception
 types in sync with the code. Spec: SPEC-004.
 
@@ -833,3 +833,25 @@ The streaming runner: the callback a stream hands to `foreachBatch` (SPEC-022).
 * Fix: the message names the stream, the batch and the run, and the checks
   that block: fix the data, or the rule, or choose `log`.
 
+== dq/schedule.py
+
+The evaluator of Quartz cron expressions (SPEC-026): what Databricks
+schedules a job with.
+
+*Content:* 1 `ValueError` site; and 34 refusals as `NotQuartz`
+and 1 as `NoTimeZone`, both `ConfigurationError`s, and 1 as `TooManyFires`.
+
+* Cause (`NotQuartz`): the expression is one Quartz itself refuses -- a
+  value out of its field's range, `?` outside a day field or in both, a
+  day-of-month and a day-of-week both given, `L` in a list, more than one
+  `#` -- and the message is Quartz's own.
+* Cause (`NoTimeZone`): the time zone is not one this interpreter's
+  database knows.
+* Fix: take the expression and the zone as the job's schedule holds them;
+  the expression is Quartz's syntax, with one of the two day fields `?`.
+* Cause (`TooManyFires`): a limit was set on the instants asked for, and
+  the window holds more.
+* Fix: widen the limit or narrow the window.
+* Cause (`ValueError`): a bound of the window is a naive datetime -- a
+  reading of a clock where an instant is needed.
+* Fix: give every bound a zone. The answers are in UTC.

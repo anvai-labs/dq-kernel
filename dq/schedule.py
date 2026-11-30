@@ -71,6 +71,8 @@ import re
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from dq.exceptions import ConfigurationError
+
 #: The fields of an expression, in order.
 SECOND, MINUTE, HOUR, MONTH_DAY, MONTH, WEEK_DAY, YEAR = range(7)
 #: A clock's fields, with the month from zero as Java's calendar keeps it.
@@ -120,16 +122,20 @@ _LAST = re.compile(r"L-[0-9]*[W]?")
 _DIGITS = re.compile(r"[0-9]+")
 
 
-class NotQuartz(ValueError):
-    """An expression Quartz refuses, with the reason."""
+class NotQuartz(ConfigurationError):
+    """An expression Quartz refuses, with Quartz's reason.
+
+    A configuration error, as the kernel means it: the schedule is to be
+    fixed, not the data, and a command that meets it exits 2.
+    """
 
 
-class NoTimeZone(ValueError):
-    """A time zone the interpreter's database does not know."""
+class NoTimeZone(ConfigurationError):
+    """A time zone the interpreter's database does not know: to be fixed."""
 
 
 class TooManyFires(ValueError):
-    """More fires were asked for than ``most`` allows."""
+    """More fires were asked for than ``most`` allows: the caller's to fix."""
 
 
 def _digits(text):
