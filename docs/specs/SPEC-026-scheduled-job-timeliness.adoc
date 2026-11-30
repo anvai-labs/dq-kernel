@@ -15,7 +15,8 @@ so. `DatabricksCheck.check_scheduled_jobs_timeliness` was written to say
 it -- to count the runs a schedule should have had and to name the
 difference -- and it counts in the machine's own clock, with no idea of
 the job's time zone or of whether the schedule is paused. Measured on
-2026-11-29, the check stands on four things that are not so:
+2026-11-29, and again on 2026-11-30, the check stands on five things that
+are not so:
 
 * *The engine is unmaintained and its clock is seven years old.* The
   arithmetic is `cron-schedule-triggers` 0.0.11, last released in 2019,
@@ -25,6 +26,11 @@ the job's time zone or of whether the schedule is paused. Measured on
   cron expression and a time zone. The package approximates Quartz in
   706 lines, with no time zone at all, and the check hands it the
   machine's own reading of the clock.
+* *It expects a hundred runs at most.* It asks its engine for a hundred
+  triggers and no more. Measured with the engine's own wheel -- the bytes
+  the lock pinned: a job firing every minute for a day has 1,416 fires by
+  its arithmetic, and the check expected a hundred of them. Thirteen
+  hundred missing runs would not have been missed.
 * *It cannot see a paused schedule or a condition.* A job whose schedule
   is paused is expected to run all the same.
 * *Its result is a silo.* ADR-011 says the job SLA monitor converges on
@@ -61,6 +67,9 @@ stream, as the decision already asks.
 * Writing the outcomes anywhere new: they take the paths every outcome
   takes.
 * Retiring the Delta table: it is a reader's to say when.
+* When a job or its schedule began: a window is the caller's, and a fire
+  before the schedule existed is counted as missed. Begin the window
+  where the schedule began.
 * A scheduler: nothing here fires a job. This says when a job's schedule
   asked for a run, as Databricks will have asked.
 
@@ -138,31 +147,66 @@ stream, as the decision already asks.
   occasionally be delayed up to several minutes". A run before its fire
   has not run for it. A run keeps one fire, and a fire is kept by one
   run. A fire with no such run is missed.
-* *A fire within the grace of the window's end is not judged yet:* the run
-  that keeps it may be about to start. Where it is the window's only
-  fire, that is the reason given.
+* *A fire is judged once its grace has passed.* The runs of a window are
+  read through its end and the grace after it, and no further than now: a
+  window that ended a grace ago or more is judged whole. One that ends
+  nearer than that is judged to a grace before its end -- the run that
+  keeps a later fire may be about to start. Those fires are counted in
+  the outcome (`observed.pending`) and its status then says `so far`;
+  where no fire of the window is judged yet, the job is not judged, with
+  that for the reason. A fire beyond now is not waited for either, and is
+  said the same way. A window that follows another begins where that one
+  was judged to (`Timeliness.judged_until`), or the fires of its last
+  grace are never judged.
 * *Only the runs the schedule asked for are read.* Runs of type
-  `JOB_RUN`, started inside the window; a run started by hand, or a run of
-  one task, is not a scheduled run. The job's schedule is read as the
-  workspace describes it, and only jobs whose `creator_user_name` is the
-  one given.
+  `JOB_RUN`, started in the window or within the grace after it, and only
+  where a fire is to be judged: a job that is paused, that has no fire in
+  the window, or whose window is too wide for it has none asked for. A
+  run started by hand, or a run of one task, is not a scheduled run. The
+  job's schedule is read as the workspace describes it, and only jobs
+  whose `creator_user_name` is the one given; a job's name is matched as
+  the workspace matches it, exactly and without regard to case.
+* *What cannot be judged is refused, before anything is read of a
+  workspace:* a window that is not two aware instants in order, and a
+  grace that is negative. Each would be answered, and wrongly: a reading
+  of a clock is read in the machine's own zone, a window the wrong way
+  round is asked of the workspace as it stands, and a negative grace
+  misses every fire after the window's end. A count of milliseconds is
+  refused as what it is: the deprecated method's `last_run` is one, and a
+  window's bounds are not.
+* *A window is judged as far as the core judges.* Ten thousand fires of
+  one job in one window; a wider one is not judged, and is said so beside
+  the others -- it is no reason to judge none of the rest. The limit is
+  the workspace's rather than the evaluator's. Measured on 2026-11-30: a
+  fire costs the evaluator 36 to 67 microseconds, by schedule and by
+  interpreter, for the schedules that can reach the limit; and the
+  workspace answers twenty runs to a page as the SDK asks of it, twenty-four
+  at most, so ten thousand runs are five hundred calls to it. The window
+  is the caller's to narrow.
 * *What is not judged is said, not passed over.* `timeliness` returns a
   report whose `not_judged` names each job the window says nothing of,
   with why: a paused schedule; one with a condition; one with no fire in
-  the window; one whose only fire is within the grace of the window's end;
-  a job with no schedule; a name no job of that creator answers. It needs
-  no Spark: the module is imported, and `timeliness` answers, in a child
-  process in which so much as looking PySpark up raises.
+  the window; one with no fire judged yet; one whose window is too wide
+  for it; a job with no schedule; a name no job of that creator answers.
+  It needs no Spark: the module is imported, and `timeliness` answers, in
+  a child process in which so much as looking PySpark up raises.
 * *The outcome is in the one contract.* One per job: `success` where no
   fire was missed; `details.observed` holds `expected`, `kept` and
-  `missed` as counts; `details.origin` is `{"system": "databricks",
-  "reference": "<the job's id and schedule>", "run": "<the window>"}`.
-  `criticality` is the caller's, and `warn` unless said. It passes the
-  outcome gate, and reaches a report and a sink as any outcome does.
+  `missed` as counts of the fires judged, and `pending`, the fires not
+  judged yet whose time has come; `details.origin` is
+  `{"system": "databricks", "reference": "<the job's id and schedule>",
+  "run": "<the window>"}`. `criticality` is the caller's, and `warn`
+  unless said. It passes the outcome gate, and reaches a report and a
+  sink as any outcome does.
 * *The table's readers are not surprised.* The deprecated method writes
   the three names of rows it wrote -- `Timeliness.IngestionTime`,
   `Timeliness.Invocations`, `Timeliness.MissedInvocations` -- from the
-  new arithmetic, and says that it is deprecated.
+  new arithmetic, and says that it is deprecated. A pair for each run the
+  schedule made in the window -- a run that started after the window and
+  kept its last fire is written by the window it started in -- and one
+  for a job that missed fires. The fires not judged yet are logged, with
+  where judgment ended. The rows are added to a table that is there, and
+  never replace it; a table that is not there is made.
 
 == Acceptance gates
 
@@ -174,12 +218,14 @@ stream, as the decision already asks.
   wheel still offers the `cron` extra.
 * G4 — The timeliness core answers as the contracts say, for each: a job
   on time; one with a fire missed; a paused schedule; a job with a
-  condition; a night a clock skips and a night it repeats; a fire within
-  the grace of the window's end.
+  condition; a night a clock skips and a night it repeats; a window that
+  ended a grace ago, judged whole; a fire whose grace has not passed, not
+  judged yet and counted; a window that cannot be judged, refused.
 * G5 — The outcomes pass the outcome gate, carry their origin, and reach
   a report and a sink.
 * G6 — The deprecated method writes its three names of rows from the new
-  arithmetic and warns.
+  arithmetic, into a table that is there as into one that is not, and
+  warns.
 * G7 — Mutation-checked before it was committed: each way found that the
   evaluator and the core could regress fails a test.
 
