@@ -249,13 +249,20 @@ stream, as the decision already asks.
   `::test_g4_a_job_with_a_condition_is_not_judged_for_missed_runs`,
   `::test_g4_the_night_a_clock_skips_an_hour`,
   `::test_g4_the_night_a_clock_repeats_an_hour`,
-  `::test_g4_a_fire_within_the_grace_of_the_window_s_end_is_not_judged_yet`
+  `::test_g4_a_fire_whose_grace_has_not_passed_is_not_judged_yet`,
+  `::test_g4_a_window_that_ended_a_grace_ago_is_judged_whole`,
+  `::test_g4_fires_not_judged_yet_are_counted_and_the_verdict_says_so_far`,
+  `::test_what_cannot_be_judged_is_refused`,
+  `::test_a_window_of_more_fires_than_the_core_judges_is_refused`
 * [x] G5 — evidence: `dq/tests/test_timeliness.py::test_g5_an_outcome_is_in_the_one_contract_with_its_origin`,
   `dq/tests/test_databricks_timeliness.py::test_g5_the_outcomes_pass_the_outcome_gate_carry_their_origin_and_reach_a_report_and_a_sink`
   (through `dq.outcomes.normalize_outcomes`, into a report built by
   `dq.report.build_report`, and kept by `dq.sinks.InMemorySink` as the run
   core keeps a run's record)
 * [x] G6 — evidence: `dq/tests/test_databricks_timeliness.py::test_g6_the_deprecated_method_writes_its_three_names_of_rows_and_warns`,
+  `::test_g6_the_rows_are_added_to_a_table_that_is_there_and_make_one_that_is_not`,
+  `::test_g6_a_run_after_the_window_that_kept_its_last_fire_is_written_where_it_started`,
+  `::test_g6_fires_not_judged_yet_are_logged_by_the_deprecated_method`,
   `::test_g6_the_module_and_timeliness_load_where_pyspark_is_not`,
   `dq/tests/test_databricks_check.py::test_rejects_ambiguous_client_and_credentials`
   (the authentication contracts unchanged)
@@ -265,25 +272,51 @@ stream, as the decision already asks.
   `::test_a_weekday_mark_belongs_to_the_whole_field_and_its_first_day`,
   `::test_a_step_is_checked_where_quartz_checks_it`,
   `dq/tests/test_timeliness.py::test_g4_a_run_keeps_one_fire_however_many_it_is_within_a_grace_of`,
-  `dq/tests/test_databricks_timeliness.py::test_a_default_grace_is_fifteen_minutes`
+  `::test_a_short_window_of_a_frequent_schedule_is_not_judged_yet_and_not_an_error`,
+  `dq/tests/test_databricks_timeliness.py::test_a_default_grace_is_fifteen_minutes`,
+  `::test_g6_the_rows_are_added_to_a_table_that_is_there_and_make_one_that_is_not`
   (the evaluator: thirty-two ways it could regress were put back one at a
   time. Twenty-nine failed a test at once. Three survived, and each
   changed the port rather than the tests: an hour's bump and a day's head
   start made no difference, and are gone -- a mutation test cannot see a
   line that does nothing, and neither can a reader -- and one question
   had been put to Quartz with a seventh field, so that it held nothing.
-  Then twenty-nine ways, each failing a test. The core and the check:
-  thirty-six ways -- a paused or conditioned schedule judged, the window's
-  end not shortened by the grace, a job judged in UTC and not its own
-  zone, a run at its fire skipped, one run keeping fire after fire, a
-  success always, another creator's jobs judged, a name no job answers
-  passed over, the runs asked for as submitted runs, the window's bounds
-  not asked for, the old method's rows renamed or not written -- each
-  failing a test. Two survived at first: a test whose schedule was
-  midnight on the first of the month where a minute past midnight every
-  day was meant, and one that could not tell a window ending now from one
-  ending where it began. Both were rewritten; the first run also found
-  the old method's writer calling `time()` on the module -- it would have
-  raised for any job it found)
+  Then twenty-nine ways, each failing a test. The core and the check, as
+  first built: thirty-six ways -- a paused or conditioned schedule judged,
+  a job judged in UTC and not its own zone, a run at its fire skipped, one
+  run keeping fire after fire, a success always, another creator's jobs
+  judged, a name no job answers passed over, the runs asked for as
+  submitted runs, the window's bounds not asked for, the old method's rows
+  renamed or not written -- each failing a test. Two survived at first: a
+  test whose schedule was midnight on the first of the month where a
+  minute past midnight every day was meant, and one that could not tell a
+  window ending now from one ending where it began. Both were rewritten;
+  the first run also found the old method's writer calling `time()` on
+  the module -- it would have raised for any job it found. That build was
+  green in CI, and was read again before it was called verified -- with
+  mutants in mind, and against the workspace's own documentation -- and
+  was wrong in five ways, each measured before it was fixed. A short
+  window of a frequent schedule raised `TooManyFires: more than 1 fires`:
+  the probe for a fire waiting for its grace asked the evaluator for one
+  fire of the window, and its limit raised on the second. Every window
+  was judged short by its last grace, however long ago it had ended, and
+  said so only when that held its only fire. A fire just before a window
+  shorter than the grace was given as the window's own. A window that
+  could not be judged was answered -- and after the workspace had been
+  asked. And the table's write was neither exercised where the table
+  existed nor pinned: a write that replaced the table would have passed
+  every test. Then ninety-seven ways the core and the check could regress
+  were put back one at a time: a window judged short, or before its
+  fires' grace; the fires waiting or ahead not counted, or said whole;
+  the runs read short of the grace or past now; a too-wide window raised
+  over the others or passed over; a window backwards or a grace negative
+  taken; a count of milliseconds read as an instant; an existing table
+  replaced, or written elsewhere; rows written for a run after the
+  window. Ninety-two failed a test at once. Five survived: four were
+  tests not written -- of a reading with no clock given, of the
+  deprecated method asked with no end to its window, of a row's entity,
+  of a miss counted with the fires waiting -- and the fifth marked a line
+  no call could reach, which is gone rather than tested. Then
+  ninety-seven ways, each failing a test)
 
 Links: ADR-002; ADR-011; ADR-012; SPEC-013; SPEC-009.

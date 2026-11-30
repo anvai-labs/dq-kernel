@@ -24,10 +24,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   contract every outcome keeps, with `origin.system = "databricks"` and
   the schedule as the reference -- for the report, the sinks and the gate.
   `report.not_judged` names each job the window says nothing of, and why:
-  a paused schedule, one with a condition, no fire in the window, a job
-  with no schedule. Judged in the job's own time zone on Quartz, by
-  `dq.schedule`; fifteen minutes of grace for a late run unless given;
-  needs no Spark.
+  a paused schedule, one with a condition, no fire in the window, a
+  window too wide for its schedule, a job with no schedule. Judged in the
+  job's own time zone on Quartz, by `dq.schedule`; a run has fifteen
+  minutes of grace unless given, and a fire is judged once its grace has
+  passed -- a window that ended a grace ago is judged whole, and one that
+  ends now says how many fires it has left (`observed.pending`). Needs no
+  Spark.
 - **The lock is resolved again once a month** (SPEC-009). The `Lock refresh`
   workflow resolves `poetry.lock` on the first of each month and opens one
   pull request with what moved, for the lanes to judge: Dependabot asks for a
@@ -42,11 +45,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   counts differently** (SPEC-026). It still writes its three names of
   rows to the domain's metrics table, now on Quartz in each job's own
   time zone: a paused schedule or one with a condition is not judged, a
-  run keeps the fire it follows (not one it leads), and a fire within
-  fifteen minutes of the window's end is not judged yet. It used to count
-  the expected runs in the machine's clock, by an approximation of Quartz
-  last released in 2019. Use `DatabricksCheck.timeliness`, which returns
-  outcomes.
+  run keeps the fire it follows (not one it leads), and a fire is judged
+  once fifteen minutes have passed since it -- a window that ended a
+  grace ago is judged whole, and one that ends now is judged to a grace
+  before its end, with the fires after that logged. It used to count the
+  expected runs in the machine's clock, by an approximation of Quartz
+  last released in 2019, and to expect a hundred runs at most. Use
+  `DatabricksCheck.timeliness`, which returns outcomes.
 
 ### Removed
 

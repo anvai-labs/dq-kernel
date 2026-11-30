@@ -10,7 +10,8 @@ from databricks.sdk import WorkspaceClient
 from databricks.sdk.service.jobs import PauseStatus, RunResultState, RunType
 
 from dq.engine.databricks.timeliness import GRACE, NotJudged, Report, Schedule
-from dq.engine.databricks.timeliness import report as judge
+from dq.engine.databricks.timeliness import read_through
+from dq.engine.databricks.timeliness import report as judge_schedules
 from dq.engine.databricks.workspace_auth import (
     validate_token,
     validate_workspace_url,
@@ -66,10 +67,20 @@ class DatabricksCheck:
         the report, the sinks and the gate. ``report.not_judged`` names each
         job the window says nothing of, and why: a paused schedule, a
         schedule with a condition, a job with no schedule or no fire in the
-        window, or a name no job of ``created_by`` answers.
+        window, a window too wide for its schedule, or a name no job of
+        ``created_by`` answers.
 
         The job is judged in its schedule's own time zone, on the Quartz
         expression Databricks runs. Needs no Spark.
+
+        A fire is judged once its grace has passed. The runs are read
+        through the window's end and the grace after it, and no further
+        than now: a window that ended a grace ago or more is judged whole,
+        and one that ends now is judged to a grace before its end. The
+        outcome counts the fires left (``observed.pending``) and its status
+        says ``so far``. Begin the next window where this one was judged
+        to -- the report says, for each job (``judged_until``) -- or those
+        fires are never judged.
 
         Args:
             jobs: The jobs' names.
@@ -78,22 +89,31 @@ class DatabricksCheck:
                 from its start.
             until: Where the window ends, aware; now, where not given.
             grace: How long after a fire a run may start and still be its
-                run. A fire within the grace of ``until`` is not judged
-                yet.
+                run. Not negative.
 
         Raises:
+            ValueError: For a window that is not two aware instants in
+                order, or a grace that is negative -- before anything is
+                read of the workspace.
+            TypeError: For a bound of the window that is not a ``datetime``,
+                or a grace that is not a ``timedelta``.
             dq.schedule.NotQuartz: For a schedule's expression Quartz would
                 refuse, with Quartz's reason.
-            dq.schedule.TooManyFires: For a schedule that fires more than
-                ten thousand times in the window.
+            dq.schedule.NoTimeZone: For a schedule's time zone this
+                interpreter's database does not know.
         """
-        until = datetime.now(timezone.utc) if until is None else until
-        report, _runs = self._judged(jobs, created_by, since, until, grace)
-        return report
+        now = _now()
+        until = now if until is None else until
+        known_until = read_through(since, until, grace, now)
+        return self._judged(jobs, created_by, since, until, grace, known_until)[0]
 
-    def _judged(self, jobs, created_by, since, until, grace):
-        """Return the report, and each judged job's runs, by job id."""
-        schedules, runs, said = [], {}, []
+    def _judged(self, jobs, created_by, since, until, grace, known_until=None):
+        """Return the report, and each judged job's runs by job id.
+
+        A job's runs are asked of the workspace only where one of its
+        fires is to be judged.
+        """
+        schedules, runs, said, ids = [], {}, [], {}
         for name in jobs:
             found = [
                 job
@@ -117,21 +137,23 @@ class DatabricksCheck:
                         )
                     )
                     continue
-                runs[schedule.job_id] = self._runs_of(job, since, until)
                 schedules.append(schedule)
-        found = judge(
-            schedules,
-            lambda schedule: runs[schedule.job_id]["starts"],
-            since,
-            until,
-            grace,
-        )
+                ids[schedule.job_id] = job.job_id  # as the workspace gives it
+
+        def started(schedule):
+            """Read the job's runs, and return the instants they started at."""
+            runs[schedule.job_id] = self._runs_of(
+                ids[schedule.job_id], since, known_until
+            )
+            return [instant for instant, _run in runs[schedule.job_id]]
+
+        found = judge_schedules(schedules, started, since, until, grace, known_until)
         return (
             Report(
                 found.judged,
                 found.not_judged + tuple(NotJudged(s, why) for s, why in said),
             ),
-            {job_id: value["runs"] for job_id, value in runs.items()},
+            runs,
         )
 
     def _schedule_of(self, job, name):
@@ -148,28 +170,23 @@ class DatabricksCheck:
             conditioned=schedule.sql_condition is not None,
         )
 
-    def _runs_of(self, job, since, until):
-        """Return the job's runs in a window: ``{"runs": [...], "starts": [...]}``.
+    def _runs_of(self, job_id, since, known_until):
+        """Return the job's runs started before ``known_until``, each with
+        the instant it started: ``[(instant, run), ...]``.
 
         Only runs the schedule asked for are read (``JOB_RUN``): a run
         started by hand, or a run of one task, is not a scheduled run.
         """
-        found = list(
-            self._workspace_client.jobs.list_runs(
-                job_id=job.job_id,
+        return [
+            (_instant(run.start_time), run)
+            for run in self._workspace_client.jobs.list_runs(
+                job_id=job_id,
                 start_time_from=_milliseconds(since),
-                start_time_to=_milliseconds(until),
+                start_time_to=_milliseconds(known_until),
                 run_type=RunType.JOB_RUN,
             )
-        )
-        return {
-            "runs": found,
-            "starts": [
-                datetime.fromtimestamp(run.start_time / 1000, timezone.utc)
-                for run in found
-                if run.start_time is not None
-            ],
-        }
+            if run.start_time is not None
+        ]
 
     def check_scheduled_jobs_timeliness(
         self, spark, domain, jobs_to_monitor, job_created_by, last_run, until=None
@@ -181,9 +198,16 @@ class DatabricksCheck:
         and the gate. This still writes the three names of rows its
         readers know -- ``Timeliness.IngestionTime``,
         ``Timeliness.Invocations``, ``Timeliness.MissedInvocations`` -- on
-        the new arithmetic: each job judged in its own time zone, a paused
-        schedule or one with a condition not judged, and a fire within
-        the grace of the window's end not judged yet.
+        the new arithmetic: each job judged in its own time zone, and a
+        paused schedule or one with a condition not judged.
+
+        The rows are a pair for each run the schedule made in the window,
+        and one for a job that missed fires. A fire is judged once its
+        grace has passed (``GRACE``, fifteen minutes): a window that ended
+        a grace ago or more is judged whole, and one that ends now -- the
+        usual -- is judged to a grace before its end. Those fires are
+        logged here, not judged. Begin each window a grace before the last
+        one ended, or they are never judged.
 
         Args:
             spark: Active SparkSession.
@@ -192,6 +216,10 @@ class DatabricksCheck:
             job_created_by: Username filter for job ownership.
             last_run: Epoch timestamp (milliseconds) marking the lookback start.
             until: Where the window ends, aware; now, where not given.
+
+        Raises:
+            ValueError: For a window that ends before it begins -- before
+                anything is read of the workspace.
 
         Returns:
             None. Results are written to a Delta table.
@@ -203,15 +231,22 @@ class DatabricksCheck:
             stacklevel=2,
         )
         F = _spark_functions()
-        until = datetime.now(timezone.utc) if until is None else until
+        now = _now()
+        until = now if until is None else until
+        since = _instant(last_run)
+        known_until = read_through(since, until, GRACE, now)
         report, runs = self._judged(
-            jobs_to_monitor, job_created_by, _instant(last_run), until, GRACE
+            jobs_to_monitor, job_created_by, since, until, GRACE, known_until
         )
 
         rows = []
         for found in report.judged:
             name, job_id = found.schedule.job_name, found.schedule.job_id
-            for run in runs[job_id]:
+            # A run that started after the window, and kept its last fire,
+            # is written by the window it started in.
+            for started, run in runs[job_id]:
+                if not since <= started < until:
+                    continue
                 result_state = getattr(
                     getattr(run, "state", None), "result_state", None
                 )
@@ -241,6 +276,14 @@ class DatabricksCheck:
                         len(found.missed),
                     ]
                 )
+            if found.pending:
+                logger.info(
+                    "Not judging %d fires of Databricks job %s after %s: their grace "
+                    "has not passed",
+                    found.pending,
+                    name,
+                    found.judged_until.isoformat(),
+                )
         for not_judged in report.not_judged:
             logger.warning(
                 "Not judging the runs of Databricks job %s: %s",
@@ -252,6 +295,12 @@ class DatabricksCheck:
             _write(spark, domain, rows, F)
 
 
+def _now():
+    """Return this instant, aware. The module reads the clock here, and
+    nowhere else, so that a test can hold it."""
+    return datetime.now(timezone.utc)
+
+
 def _spark_functions():
     """Return PySpark's functions. Only the method that writes the table
     needs them: ``timeliness`` runs where PySpark is not installed."""
@@ -261,7 +310,11 @@ def _spark_functions():
 
 
 def _write(spark, domain, rows, F):
-    """Write the rows of a timeliness check to the domain's metrics table."""
+    """Write the rows of a timeliness check to the domain's metrics table.
+
+    A table that is there is added to, never replaced; one that is not is
+    made.
+    """
     table = f"{domain}_dq.dq_metrics"
     frame = spark.createDataFrame(rows, ["entity", "instance", "name", "value"])
     now = time.time()

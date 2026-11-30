@@ -6,7 +6,7 @@ Status: Maintained by contract test (U7/TD-PROD-5) +
 Date: 2026-09-21
 
 This catalog maps every fail-closed boundary to its cause and remediation.
-The framework raises 331 raise sites across the modules below; the contract
+The framework raises 334 raise sites across the modules below; the contract
 test `dq/tests/test_error_catalog.py` keeps module coverage and exception
 types in sync with the code. Spec: SPEC-004.
 
@@ -300,6 +300,12 @@ and token validators live in `workspace_auth.py`).
   evaluator's `NotQuartz` through -- a `ConfigurationError`, under
   `dq/schedule.py`.
 * Fix: as the evaluator's section says.
+* Cause: a window or a grace that cannot be judged. `timeliness` refuses
+  it before anything is read of the workspace, as `timeliness.py` says.
+* Fix: as that section says. A schedule is not judged for a window that
+  is too wide for it, a schedule that is paused or has a condition, or a
+  name no job of that creator answers: each is said in the report's
+  `not_judged`, and is not an error.
 
 == dq/engine/databricks/workspace_auth.py
 
@@ -324,6 +330,23 @@ Fail-closed harvesting of Lakeflow pipeline expectation metrics.
   non-numeric counts. Fix the source arguments or the pipeline's
   expectations/event-log configuration; the error names the row
   origin (dataset, expectation, timestamp).
+
+
+== dq/engine/databricks/timeliness.py
+
+The arithmetic of a scheduled job's timeliness (SPEC-026): a pure core.
+
+*Content:* 3 `ValueError` sites. Outside the counted set, 2 `TypeError`
+sites: a bound of a window that is not a `datetime` -- a count of
+milliseconds is the deprecated method's `last_run`, not a window -- and a
+grace that is not a `timedelta`.
+
+* Cause: a window whose bounds are readings of a clock rather than aware
+  instants, a window that ends before it begins, or a negative grace.
+  Each is refused before any run is read: answered, each would be wrong.
+* Fix: give two aware instants in order, and a grace of zero or more.
+  `read_through` in the same module then says through which instant the
+  window's runs are to be read.
 
 
 == dq/engine/schemavalidation/schemavalidation_check.py
