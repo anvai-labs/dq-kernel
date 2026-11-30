@@ -296,6 +296,10 @@ and token validators live in `workspace_auth.py`).
   workspace client with explicit credentials.
 * Fix: supply an HTTPS workspace origin without a path and a nonblank
   token; prefer the injected client.
+* Cause: a job's schedule Quartz would refuse. `timeliness` lets the
+  evaluator's `NotQuartz` through -- a `ConfigurationError`, under
+  `dq/schedule.py`.
+* Fix: as the evaluator's section says.
 
 == dq/engine/databricks/workspace_auth.py
 

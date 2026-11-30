@@ -16,7 +16,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of Quartz Scheduler 2.3.2's own expression class, needs no package beyond
   the standard library, and is held to Quartz itself: 398 calendars and 29
   refusals, with the engine's answers kept as the fixture. The first piece
-  of the Databricks job-timeliness rebuild.
+  of the Databricks job-timeliness rebuild (SPEC-026).
+- **`DatabricksCheck.timeliness`: whether a scheduled job ran when its
+  schedule asked** (SPEC-026). Pass the job names, the creator, and a
+  window; it reads each job's schedule and its scheduled runs and returns
+  a report. `report.outcomes()` is one outcome per job judged -- in the
+  contract every outcome keeps, with `origin.system = "databricks"` and
+  the schedule as the reference -- for the report, the sinks and the gate.
+  `report.not_judged` names each job the window says nothing of, and why:
+  a paused schedule, one with a condition, no fire in the window, a job
+  with no schedule. Judged in the job's own time zone on Quartz, by
+  `dq.schedule`; fifteen minutes of grace for a late run unless given;
+  needs no Spark.
 - **The lock is resolved again once a month** (SPEC-009). The `Lock refresh`
   workflow resolves `poetry.lock` on the first of each month and opens one
   pull request with what moved, for the lanes to judge: Dependabot asks for a
@@ -24,6 +35,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   asked for the rest of the lock. It holds no credential -- the pull request's
   checks wait for an approval from someone with write access -- and it merges
   nothing.
+
+### Changed
+
+- **`DatabricksCheck.check_scheduled_jobs_timeliness` is deprecated and
+  counts differently** (SPEC-026). It still writes its three names of
+  rows to the domain's metrics table, now on Quartz in each job's own
+  time zone: a paused schedule or one with a condition is not judged, a
+  run keeps the fire it follows (not one it leads), and a fire within
+  fifteen minutes of the window's end is not judged yet. It used to count
+  the expected runs in the machine's clock, by an approximation of Quartz
+  last released in 2019. Use `DatabricksCheck.timeliness`, which returns
+  outcomes.
+
+### Removed
+
+- **`cron-schedule-triggers` and `pytz`** (SPEC-026). A Quartz expression
+  is evaluated by `dq.schedule`, in the kernel, with no package beyond
+  the standard library. The `cron` extra stays, empty, so that
+  `dq-kernel[cron]` still installs; the `databricks` extra no longer
+  brings the old engine or its time-zone database of 2019.
 
 ### Fixed
 

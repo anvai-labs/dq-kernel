@@ -125,15 +125,34 @@ stream, as the decision already asks.
 * *A job is judged in its own zone, on its own schedule.* The time zone
   is the schedule's `timezone_id`; the expression is its
   `quartz_cron_expression`. A job with no schedule is not judged.
-* *A paused schedule expects nothing.* `pause_status` `PAUSED`: no fire
-  is expected while it is paused.
+* *A paused schedule expects nothing* -- as it stands when the check reads
+  it. `pause_status` `PAUSED`: the job is not judged. When it was paused is
+  not told, so a window that reaches back behind the pause is not this
+  check's to judge; the job is said so, not passed as on time.
 * *A job with a condition is not judged for missed runs.* A
-  `sql_condition` may withhold a run that the expression asked for.
-* *A fire is kept by a run that starts after it and within a grace of
-  it.* The grace is the caller's, fifteen minutes unless said; Databricks
-  says a run "might occasionally be delayed up to several minutes". A
-  fire with no such run is missed. A fire within the grace of the
-  window's end is not judged yet.
+  `sql_condition` may withhold a run that the expression asked for: a
+  withheld run cannot be told from a missed one.
+* *A fire is kept by a run that starts at it, or after it and no later
+  than a grace after it* -- the grace's last second included. The grace is
+  the caller's, fifteen minutes unless said; Databricks says a run "might
+  occasionally be delayed up to several minutes". A run before its fire
+  has not run for it. A run keeps one fire, and a fire is kept by one
+  run. A fire with no such run is missed.
+* *A fire within the grace of the window's end is not judged yet:* the run
+  that keeps it may be about to start. Where it is the window's only
+  fire, that is the reason given.
+* *Only the runs the schedule asked for are read.* Runs of type
+  `JOB_RUN`, started inside the window; a run started by hand, or a run of
+  one task, is not a scheduled run. The job's schedule is read as the
+  workspace describes it, and only jobs whose `creator_user_name` is the
+  one given.
+* *What is not judged is said, not passed over.* `timeliness` returns a
+  report whose `not_judged` names each job the window says nothing of,
+  with why: a paused schedule; one with a condition; one with no fire in
+  the window; one whose only fire is within the grace of the window's end;
+  a job with no schedule; a name no job of that creator answers. It needs
+  no Spark: the module is imported, and `timeliness` answers, in a child
+  process in which so much as looking PySpark up raises.
 * *The outcome is in the one contract.* One per job: `success` where no
   fire was missed; `details.observed` holds `expected`, `kept` and
   `missed` as counts; `details.origin` is `{"system": "databricks",
@@ -143,7 +162,7 @@ stream, as the decision already asks.
 * *The table's readers are not surprised.* The deprecated method writes
   the three names of rows it wrote -- `Timeliness.IngestionTime`,
   `Timeliness.Invocations`, `Timeliness.MissedInvocations` -- from the
-  new arithmetic, and warns once that it is deprecated.
+  new arithmetic, and says that it is deprecated.
 
 == Acceptance gates
 
@@ -173,22 +192,52 @@ stream, as the decision already asks.
   2026-11-29; the JDK that answered is in the fixture)
 * [x] G2 — evidence: `dq/tests/test_schedule.py::test_g2_the_evaluator_needs_no_package`
   (a child process where every extra raises on import)
-* [ ] G3 — the dependency gone, the extra kept
-* [ ] G4 — the timeliness core
-* [ ] G5 — outcomes in the one contract
-* [ ] G6 — the deprecated method
+* [x] G3 — evidence: `dq/tests/test_databricks_timeliness.py::test_g3_the_lock_holds_neither_the_engine_nor_its_2019_database_and_the_extra_stays`
+  (`poetry lock`, by the Poetry the lanes pin, on the declaration without
+  the dependency: the lock lost `cron-schedule-triggers` 0.0.11 and
+  `pytz` 2019.3 and moved nothing else; Poetry builds a wheel that
+  offers an empty extra, measured before the promise was made)
+* [x] G4 — evidence: `dq/tests/test_timeliness.py::test_g4_a_job_that_ran_at_every_fire_is_on_time`,
+  `::test_g4_a_fire_with_no_run_is_missed_and_named`,
+  `::test_g4_a_paused_schedule_expects_nothing`,
+  `::test_g4_a_job_with_a_condition_is_not_judged_for_missed_runs`,
+  `::test_g4_the_night_a_clock_skips_an_hour`,
+  `::test_g4_the_night_a_clock_repeats_an_hour`,
+  `::test_g4_a_fire_within_the_grace_of_the_window_s_end_is_not_judged_yet`
+* [x] G5 — evidence: `dq/tests/test_timeliness.py::test_g5_an_outcome_is_in_the_one_contract_with_its_origin`,
+  `dq/tests/test_databricks_timeliness.py::test_g5_the_outcomes_pass_the_outcome_gate_carry_their_origin_and_reach_a_report_and_a_sink`
+  (through `dq.outcomes.normalize_outcomes`, into a report built by
+  `dq.report.build_report`, and kept by `dq.sinks.InMemorySink` as the run
+  core keeps a run's record)
+* [x] G6 — evidence: `dq/tests/test_databricks_timeliness.py::test_g6_the_deprecated_method_writes_its_three_names_of_rows_and_warns`,
+  `::test_g6_the_module_and_timeliness_load_where_pyspark_is_not`,
+  `dq/tests/test_databricks_check.py::test_rejects_ambiguous_client_and_credentials`
+  (the authentication contracts unchanged)
 * [x] G7 — evidence: `dq/tests/test_schedule.py::test_g1_the_evaluator_answers_what_quartz_answers`,
   `::test_an_hour_that_is_skipped_is_skipped_whatever_its_minute`,
   `::test_an_hour_that_comes_twice_fires_once_at_the_later_instant`,
   `::test_a_weekday_mark_belongs_to_the_whole_field_and_its_first_day`,
-  `::test_a_step_is_checked_where_quartz_checks_it`
+  `::test_a_step_is_checked_where_quartz_checks_it`,
+  `dq/tests/test_timeliness.py::test_g4_a_run_keeps_one_fire_however_many_it_is_within_a_grace_of`,
+  `dq/tests/test_databricks_timeliness.py::test_a_default_grace_is_fifteen_minutes`
   (the evaluator: thirty-two ways it could regress were put back one at a
   time. Twenty-nine failed a test at once. Three survived, and each
   changed the port rather than the tests: an hour's bump and a day's head
   start made no difference, and are gone -- a mutation test cannot see a
   line that does nothing, and neither can a reader -- and one question
   had been put to Quartz with a seventh field, so that it held nothing.
-  Then twenty-nine ways, each failing a test. The core is checked with
-  it, in G4)
+  Then twenty-nine ways, each failing a test. The core and the check:
+  thirty-six ways -- a paused or conditioned schedule judged, the window's
+  end not shortened by the grace, a job judged in UTC and not its own
+  zone, a run at its fire skipped, one run keeping fire after fire, a
+  success always, another creator's jobs judged, a name no job answers
+  passed over, the runs asked for as submitted runs, the window's bounds
+  not asked for, the old method's rows renamed or not written -- each
+  failing a test. Two survived at first: a test whose schedule was
+  midnight on the first of the month where a minute past midnight every
+  day was meant, and one that could not tell a window ending now from one
+  ending where it began. Both were rewritten; the first run also found
+  the old method's writer calling `time()` on the module -- it would have
+  raised for any job it found)
 
 Links: ADR-002; ADR-011; ADR-012; SPEC-013; SPEC-009.
