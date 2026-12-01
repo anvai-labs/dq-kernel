@@ -398,7 +398,9 @@ Amended 2026-11-29, later: the lock is resolved again once a month.
   with the Poetry the lanes pin, and puts what moved to the repository as
   one pull request: a table of what moved, on one branch -- the same each
   month, so there is never more than one refresh open. It merges nothing.
-  A month in which nothing moved opens none.
+  A month in which nothing moved opens none. (Amended 2026-12-01, at
+  night: on the third as well, and a scheduled run asks first whether the
+  month's has run -- the last note.)
 * *Two jobs, because resolving a lock runs other people's code.* Two of
   the 117 packages ship no wheel, `pyhocon` and `pyspark`: to read their
   metadata Poetry unpacks the archive and runs the build file in it. And
@@ -551,6 +553,52 @@ its own loggers.
   or by its name not read, a helper read as a test, the scan over the
   files reading nothing -- were put back one at a time, and each fails a
   test.
+====
+
+[NOTE]
+====
+Amended 2026-12-01, at night: the month's refresh has a second chance.
+
+* *Its first scheduled run did not come.* `lock-refresh.yml` was due on
+  2026-12-01 at 06:47 UTC, the first of the month after it came to
+  `main` (`1d9213c`). At 21:41 UTC, 14 h 54 min later, the workflow read
+  `active`, and every run of it was November's, each started by hand:
+  46299691031, a failure; 46300296972, on a branch of its own;
+  46305202615, the one on `main`. None had the `schedule` event. The day
+  before, the first scheduled run of `release.yml`, due on a Monday at
+  06:23 UTC, was created at 19:29:22 UTC: 13 h 06 min late -- and it
+  came.
+* *Of this GitHub says*, of the `schedule` event, that it "can be
+  delayed during periods of high loads of GitHub Actions workflow runs.
+  High load times include the start of every hour. If the load is
+  sufficiently high enough, some queued jobs may be dropped." A run that
+  is delayed is late; one that is dropped is told to no one. The month
+  would pass with no run, and no red.
+* *A second time alone would not do.* The lock moves within days:
+  resolved again two days after the refresh of 2026-11-27, five of 117
+  moved. And `propose` puts every refresh on the one branch. A run on
+  the third with nothing to hold it back would open a second pull
+  request in any month where something moved in two days, and would turn
+  over one that was waiting for its approval.
+* *So the workflow is scheduled twice, and a scheduled run asks first.*
+  On the first and on the third of each month, at 06:47 UTC. Before it
+  resolves anything, a scheduled run asks whether a run of it has
+  succeeded on the branch it is on -- the default, for a scheduled run
+  -- since the first of the month, by UTC. One has: there is nothing to
+  do, whether it opened a pull request, brought one up to date, or found
+  that nothing moved. None has -- the first was dropped, or failed at
+  either job -- and the month is still owed: the run asking is then the
+  month's. What a person owes a month does not change.
+* *A run started by hand does not ask.* Whoever starts one means it.
+* *What cannot be told is not guessed.* The question is one `gh run
+  list`: the workflow's runs, on that branch, that succeeded and were
+  created since the first of the month. Measured on the repository: it
+  answers nothing for `>=2026-12-01`; for `>=2026-11-01`, one run,
+  46305202615 -- neither the one that failed nor the one on another
+  branch. It is put with the run's own token, which asks to read actions
+  and the repository's contents, and to write nothing. An API that
+  refuses, or answers something that is not a list of runs, fails the
+  run: red is seen, where a quiet month is not.
 ====
 
 Links: ADR-009; ADR-012; SPEC-008; SPEC-003.
