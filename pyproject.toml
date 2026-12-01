@@ -48,7 +48,6 @@ pywin32-ctypes = {version = "^0.2.0", markers = "sys_platform == 'win32'"}
 pyspark = {version = "3.5.9", optional = true}
 pydeequ = {version = "1.7.0", optional = true}
 boto3 = {version = "^1.26.0", optional = true}
-cron-schedule-triggers = {version = "^0.0.11", optional = true}
 databricks-sdk = {version = ">=0.123,<0.171", optional = true}
 great_expectations = {version = ">=1.24,<2", optional = true}
 delta-spark = {version = ">=3.3,<3.4", optional = true}
@@ -73,8 +72,10 @@ pandera = {version = ">=0.36,<0.37", optional = true}
 spark = ["pyspark"]
 deequ = ["pydeequ"]
 aws = ["boto3"]
-cron = ["cron-schedule-triggers"]
-databricks = ["databricks-sdk", "cron-schedule-triggers"]
+# Kept, empty: a Quartz expression is evaluated by the kernel itself since
+# SPEC-026, so `dq-kernel[cron]` installs nothing more -- and still installs.
+cron = []
+databricks = ["databricks-sdk"]
 greatexpectations = ["great_expectations"]
 delta = ["delta-spark", "pyspark"]
 dqx = ["databricks-labs-dqx"]

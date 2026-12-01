@@ -4,7 +4,7 @@
 """Shared workspace-credential validation (stdlib-only, no SDK/Spark).
 
 Used by DatabricksCheck and PipelineExpectationsHarvester so the
-harvester module stays importable without pyspark or cstriggers.
+harvester module stays importable without pyspark.
 """
 
 from urllib.parse import urlsplit

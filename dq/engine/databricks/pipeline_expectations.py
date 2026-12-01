@@ -178,7 +178,7 @@ class PipelineExpectationsHarvester:
     (no arguments) so the SDK resolves OAuth / workload identity; the
     explicit token and URL remain for backwards compatibility, and a
     client can be injected for tests. This module imports neither
-    pyspark nor cstriggers -- the SparkSession is only used, duck-typed,
+    pyspark -- the SparkSession is only used, duck-typed,
     to query the event log.
     """
 
