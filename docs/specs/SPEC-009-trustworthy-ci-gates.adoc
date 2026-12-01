@@ -625,6 +625,41 @@ Amended 2026-12-01, at night: the month's refresh has a second chance.
   leaves nothing to read. A stand-in that is more generous than what it
   stands in for hides exactly the mistake it should catch. It answers as
   the real one does now, and a test names what the command asks for.
+* *Seen in GitHub, the first answer.* What no local test can reach is
+  the runner: whether the run's own token is allowed to list runs, and
+  whether the runner's `gh` takes the question as written. The asking
+  job alone, on a branch of its own, was started by hand with the two
+  things a scheduled run carries put in its place. (A run is started by
+  name only where the default branch holds the file, and runs what the
+  given branch holds: so the probe took this workflow's name there, and
+  could resolve and propose nothing.) Run 46774031415, at 23:53:57 UTC:
+  the token read *Actions: read, Contents: read, Metadata: read*; the
+  question said "No run of lock-refresh.yml has succeeded on main since
+  2026-12-01: this month's refresh is still owed"; the job's output was
+  set. Thirteen seconds.
+* *And the month's refresh, which the schedule missed, was started by
+  hand* -- with the workflow as `main` held it, the way of November 29.
+  Run 46774243471, on `main` (`cc6451b`), on its first attempt: the
+  resolving job found ten packages moved in the two days since the
+  refresh of 2026-11-29 -- `boto3`, `botocore`, `coverage`,
+  `cyclonedx-python-lib`, `hypothesis`, `narwhals`, three of
+  OpenTelemetry's and `pandas`, none added and none removed -- and the
+  proposing job committed (`8605def`), pushed, and opened PR #106,
+  whose runs stand `action_required`, as documented.
+* *Seen in GitHub, the second answer.* The probe again, run 46774483224,
+  at 23:56:57 UTC: "A run of lock-refresh.yml has succeeded on `main`
+  since 2026-12-01: run 46774243471, a workflow_dispatch created at
+  2026-12-01T23:55:15Z. This month's refresh is not owed again" -- and
+  no output was set, so the resolving job would not have run. The
+  probe's own success, three minutes before and on a branch of its own,
+  was not counted. Seven seconds. The second chance of 2026-12-03 is the
+  first that a `schedule` event will carry through the question: with
+  the month's refresh run, it should be a green run of seconds that
+  resolves nothing -- and it has this to be read against.
+* *The first of December ended without its run.* At 23:57 UTC, 17 h 10 min
+  after its time, no run of the workflow had the `schedule` event, and
+  the workflow read `active`. Of the week's scheduled events, one came
+  13 h late and one, so far as the day could show, not at all.
 ====
 
 Links: ADR-009; ADR-012; SPEC-008; SPEC-003.
