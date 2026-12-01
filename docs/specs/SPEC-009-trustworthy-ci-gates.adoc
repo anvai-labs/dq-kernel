@@ -599,6 +599,32 @@ Amended 2026-12-01, at night: the month's refresh has a second chance.
   and the repository's contents, and to write nothing. An API that
   refuses, or answers something that is not a list of runs, fails the
   run: red is seen, where a quiet month is not.
+* *Held by* `dq/tests/test_lock_refresh.py`: the question's answer to a
+  month with no success in it and to one with a success -- the same
+  question, put once, and the run that succeeded named; the month
+  counted from its first second and not from the second before it,
+  across a year's end and in a leap day's month; the clock read by UTC,
+  and the branch the run is on; an API that refuses, and one that
+  answers what is no list of runs, each failing with the reason said;
+  the workflow's two times; what the asking job may do -- read the
+  repository's contents and actions, and write nothing; that nothing is
+  resolved before the answer, and that a run started by hand is owed
+  without being asked; and the step's answer to each of the command's
+  exit codes, run. Forty-eight ways the two could regress -- the bound
+  moved off the month's first day, a failed run counted, the runs of
+  another branch, a refusal passed on as a quiet month, the second time
+  taken away, the asking job allowed to write, a run started by hand
+  asked and a scheduled one not, the month's answer left failing the
+  run -- were put back one at a time, twenty-six of the script and
+  twenty-two of the workflow, and each fails a test.
+* *One survived the first round*, and taught something of the tests. A
+  command that never took hold of the answer -- that asked for it
+  uncaptured, and so would have crashed on every scheduled run -- passed
+  all fifty-nine: the tests' stand-in for `gh` handed its answer over
+  whether or not the command had asked to capture it, where the real one
+  leaves nothing to read. A stand-in that is more generous than what it
+  stands in for hides exactly the mistake it should catch. It answers as
+  the real one does now, and a test names what the command asks for.
 ====
 
 Links: ADR-009; ADR-012; SPEC-008; SPEC-003.

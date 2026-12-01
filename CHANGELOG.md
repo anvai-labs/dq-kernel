@@ -37,7 +37,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   direct dependency when a newer release fits its constraint, and nothing had
   asked for the rest of the lock. It holds no credential -- the pull request's
   checks wait for an approval from someone with write access -- and it merges
-  nothing.
+  nothing. It is scheduled a second time, on the third: GitHub delays a
+  scheduled run under load and can drop one, and the first of December 2026
+  never came. A scheduled run asks first whether a run of the workflow has
+  already succeeded on its branch since the first of the month, and does
+  nothing if one has -- so the second chance opens no second pull request. A
+  run started by hand does not ask.
 
 ### Changed
 

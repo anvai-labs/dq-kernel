@@ -8,14 +8,18 @@ and puts what moved to the repository as one pull request. These tests hold
 both to what they are for. The script's account of what moved; each
 command's answer to a lock that moved, did not, or could not be resolved,
 run in a real repository against a real remote with Poetry and ``gh`` stood
-in for. And the workflow's two jobs: the one that resolves runs other
+in for; and the question a scheduled run asks first, of a month whose
+refresh has run and of one whose has not. And the workflow's jobs: the one
+that asks may read, and nothing else; the one that resolves runs other
 people's code and holds a token that can read; the one that can write runs
 nothing of anyone else's.
 """
 
 import importlib.util
+import json
 import re
 import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -75,13 +79,25 @@ def a_checkout(tmp_path, monkeypatch, lock=BEFORE):
     return root, origin
 
 
-def wired(monkeypatch, lock=AFTER, fails=0, check=0, open_prs=0, push_refused=False):
+def wired(
+    monkeypatch,
+    lock=AFTER,
+    fails=0,
+    check=0,
+    open_prs=0,
+    push_refused=False,
+    runs=None,
+):
     """Stand in for Poetry and ``gh``; let git through to the real repository.
 
     ``lock`` is what resolving writes; ``fails`` is how many resolutions
     fail before one succeeds; ``check`` is the exit of the check of what was
     resolved; ``open_prs`` is how many pull requests the branch has open;
-    ``push_refused`` makes the push fail, as a remote that refuses it would.
+    ``push_refused`` makes the push fail, as a remote that refuses it would;
+    ``runs`` is what ``gh run list`` answers: the runs, as JSON when it is a
+    list (no run, by default), or the answer itself when it is not -- a
+    refusal, or text that is no list of runs. As with the real one, the
+    output is there to read only when the command asked to capture it.
     Every call is recorded in ``state.calls``, every wait in
     ``state.sleeps``: the script takes what waits as an argument, and the
     clock is not patched (``test_test_isolation.py``).
@@ -93,6 +109,7 @@ def wired(monkeypatch, lock=AFTER, fails=0, check=0, open_prs=0, push_refused=Fa
         fails=fails,
         open_prs=open_prs,
         push_refused=push_refused,
+        runs=runs,
     )
 
     def run(argv, capture=False):
@@ -114,6 +131,15 @@ def wired(monkeypatch, lock=AFTER, fails=0, check=0, open_prs=0, push_refused=Fa
                 return SimpleNamespace(
                     returncode=0, stdout=str(state.open_prs), stderr=""
                 )
+            if argv[1:3] == ["run", "list"]:
+                answered = [] if state.runs is None else state.runs
+                if isinstance(answered, list):
+                    answered = SimpleNamespace(
+                        returncode=0,
+                        stdout=json.dumps(answered) if capture else None,
+                        stderr="",
+                    )
+                return answered
             if argv[1:3] in (["pr", "create"], ["pr", "edit"]):
                 state.pulls.append(argv)
                 state.open_prs = 1
@@ -501,6 +527,219 @@ def test_propose_runs_nothing_but_git_and_gh(tmp_path, monkeypatch):
     assert {call[0] for call in state.calls} <= {"git", "gh"}
 
 
+# ------------------------------------------------------------- the command `owed`
+
+#: The second chance of December 2026, at its time.
+THE_SECOND_CHANCE = datetime(2026, 12, 3, 6, 47, tzinfo=timezone.utc)
+
+#: What `gh run list` answers for a month whose refresh has run.
+THE_MONTH_S_RUN = [
+    {
+        "databaseId": 46700000001,
+        "event": "schedule",
+        "createdAt": "2026-12-01T06:47:31Z",
+    }
+]
+
+#: The one question the command puts, as it puts it.
+ASKED = [
+    "gh",
+    "run",
+    "list",
+    "--workflow",
+    "lock-refresh.yml",
+    "--branch",
+    "main",
+    "--status",
+    "success",
+    "--created",
+    ">=2026-12-01",
+    "--limit",
+    "1",
+    "--json",
+    "databaseId,event,createdAt",
+]
+
+
+def owed(state, now=THE_SECOND_CHANCE, branch="main"):
+    return refresh.owed(runner=state.run, now=now, branch=branch)
+
+
+def asked(state):
+    """Return what was put to ``gh run list``."""
+    return of_kind(state, "gh", "run", "list")
+
+
+def test_a_month_in_which_no_run_has_succeeded_still_owes_its_refresh(
+    tmp_path, monkeypatch, capsys
+):
+    """December 2026: the scheduled run of the first never came, so on the
+    third there is nothing to hold the second chance back."""
+    a_checkout(tmp_path, monkeypatch)
+    state = wired(monkeypatch)
+
+    assert owed(state) == refresh.RESOLVED
+
+    assert asked(state) == [ASKED], "one question, of successes of the month"
+    said = capsys.readouterr()
+    assert (
+        "No run of lock-refresh.yml has succeeded on main since 2026-12-01: "
+        "this month's refresh is still owed."
+    ) == said.out.strip()
+    assert said.err == ""
+    assert {call[0] for call in state.calls} == {"gh"}, "it asks, and does nothing else"
+
+
+def test_a_month_in_which_a_run_has_succeeded_is_not_owed_again(
+    tmp_path, monkeypatch, capsys
+):
+    """Whether that run opened a pull request, brought one up to date, or
+    found that nothing moved, the month has had its refresh: a second run
+    would open a second pull request, or turn over one waiting."""
+    a_checkout(tmp_path, monkeypatch)
+    state = wired(monkeypatch, runs=THE_MONTH_S_RUN)
+
+    assert owed(state) == refresh.NOTHING
+
+    assert asked(state) == [ASKED], "the same question: the answer is what differs"
+    said = capsys.readouterr()
+    assert (
+        "A run of lock-refresh.yml has succeeded on main since 2026-12-01: "
+        "run 46700000001, a schedule created at 2026-12-01T06:47:31Z. "
+        "This month's refresh is not owed again."
+    ) == said.out.strip()
+    assert said.err == ""
+
+
+@pytest.mark.parametrize(
+    ("now", "since"),
+    [
+        (datetime(2026, 12, 1, 0, 0, 0, tzinfo=timezone.utc), "2026-12-01"),
+        (datetime(2026, 12, 3, 6, 47, 0, tzinfo=timezone.utc), "2026-12-01"),
+        (datetime(2026, 12, 31, 23, 59, 59, tzinfo=timezone.utc), "2026-12-01"),
+        (datetime(2026, 11, 30, 23, 59, 59, tzinfo=timezone.utc), "2026-11-01"),
+        (datetime(2027, 1, 1, 0, 0, 0, tzinfo=timezone.utc), "2027-01-01"),
+        (datetime(2028, 2, 29, 12, 0, 0, tzinfo=timezone.utc), "2028-02-01"),
+    ],
+)
+def test_the_month_is_counted_from_its_first_day(tmp_path, monkeypatch, now, since):
+    """The first second of a month is in it and the last second before is
+    not; the first of a year and a leap day's month are months like any."""
+    a_checkout(tmp_path, monkeypatch)
+    state = wired(monkeypatch)
+
+    assert owed(state, now=now) == refresh.RESOLVED
+
+    question = asked(state)[0]
+    assert question[question.index("--created") + 1] == f">={since}"
+
+
+def test_the_clock_it_reads_by_default_is_utc(tmp_path, monkeypatch):
+    """The month is the scheduler's, which goes by UTC, and not whatever
+    the machine's zone says. The clock is not patched
+    (``test_test_isolation.py``): the question is read against the clock
+    on either side of it."""
+    assert refresh.now_by_utc().tzinfo == timezone.utc
+    a_checkout(tmp_path, monkeypatch)
+    state = wired(monkeypatch)
+    before = datetime.now(timezone.utc)
+
+    assert owed(state, now=None) == refresh.RESOLVED
+
+    after = datetime.now(timezone.utc)
+    question = asked(state)[0]
+    assert question[question.index("--created") + 1] in {
+        f">={moment.replace(day=1):%Y-%m-%d}" for moment in (before, after)
+    }
+
+
+def test_it_asks_of_the_branch_the_run_is_on(tmp_path, monkeypatch):
+    """A scheduled run is on the default branch, whatever it is called: the
+    workflow hands its name over."""
+    a_checkout(tmp_path, monkeypatch)
+    state = wired(monkeypatch)
+
+    assert owed(state, branch="trunk") == refresh.RESOLVED
+
+    question = asked(state)[0]
+    assert question[question.index("--branch") + 1] == "trunk"
+    assert question[question.index("--workflow") + 1] == "lock-refresh.yml"
+
+
+def test_an_api_that_refuses_cannot_tell_and_fails_the_run(
+    tmp_path, monkeypatch, capsys
+):
+    """A refusal is not a month in which nothing ran. It is said, and the
+    command fails: the run is red, where a quiet month is not seen."""
+    a_checkout(tmp_path, monkeypatch)
+    state = wired(
+        monkeypatch,
+        runs=SimpleNamespace(returncode=1, stdout="", stderr="HTTP 502: Bad Gateway"),
+    )
+
+    assert owed(state) == refresh.FAILED
+
+    said = capsys.readouterr()
+    assert said.out == "", "nothing is said of what could not be told"
+    assert (
+        "cannot tell whether a run of lock-refresh.yml has succeeded on main "
+        "since 2026-12-01: gh run list failed (exit 1) HTTP 502: Bad Gateway"
+    ) == said.err.strip()
+
+
+@pytest.mark.parametrize(
+    "answered",
+    [
+        '{"total_count": 0}',
+        "null",
+        "",
+        "[] and more",
+        '["46700000001"]',
+    ],
+)
+def test_an_answer_that_is_no_list_of_runs_cannot_be_told(
+    tmp_path, monkeypatch, capsys, answered
+):
+    """The API answered, and what it answered cannot be read as runs: a
+    count, nothing, text cut short, or a list of what are not runs."""
+    a_checkout(tmp_path, monkeypatch)
+    state = wired(
+        monkeypatch, runs=SimpleNamespace(returncode=0, stdout=answered, stderr="")
+    )
+
+    assert owed(state) == refresh.FAILED
+
+    said = capsys.readouterr()
+    assert said.out == ""
+    assert (
+        "cannot tell whether a run of lock-refresh.yml has succeeded on main "
+        "since 2026-12-01: gh run list answered what is not a list of runs"
+    ) == said.err.strip()
+
+
+def test_the_answer_is_asked_for_where_it_can_be_read(tmp_path, monkeypatch):
+    """A command whose output is not captured prints it and holds nothing.
+    The question is put for its answer to be read, not shown -- one mutant
+    survived every other test by never taking hold of it."""
+    a_checkout(tmp_path, monkeypatch)
+    state = wired(monkeypatch)
+    captured = []
+    standing = state.run
+
+    def recording(argv, capture=False):
+        if argv[:3] == ["gh", "run", "list"]:
+            captured.append(capture)
+        return standing(argv, capture=capture)
+
+    assert refresh.owed(runner=recording, now=THE_SECOND_CHANCE) == refresh.RESOLVED
+
+    assert captured == [True]
+
+
+def test_it_asks_for_the_workflow_it_serves():
+    assert refresh.WORKFLOW == WORKFLOW.name
+
+
 # ---------------------------------------------------------------- the command
 
 
@@ -537,6 +776,21 @@ def test_no_lock_here_is_a_usage_error(tmp_path, monkeypatch, capsys):
     assert "no poetry.lock here" in capsys.readouterr().err
 
 
+def test_the_command_line_as_the_workflow_writes_it_to_ask(tmp_path, monkeypatch):
+    a_checkout(tmp_path, monkeypatch)
+    state = wired(monkeypatch)
+
+    assert refresh.main(["owed"], runner=state.run) == refresh.RESOLVED
+
+    assert asked(state) == [ASKED]
+    assert (
+        refresh.main(["owed", "--branch", "trunk"], runner=state.run)
+        == refresh.RESOLVED
+    )
+    question = asked(state)[1]
+    assert question[question.index("--branch") + 1] == "trunk"
+
+
 # ---------------------------------------------------------------- the workflow
 
 
@@ -549,11 +803,14 @@ def the_workflow():
     return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
 
 
-def test_it_runs_on_its_own_once_a_month_and_by_hand():
+def test_it_runs_on_its_own_twice_a_month_and_by_hand():
+    """On the first of the month, and again on the third: GitHub delays a
+    scheduled run under load, and can drop one. The first of December 2026
+    never came."""
     # YAML 1.1 reads the bare key `on` as the boolean True.
     workflow = the_workflow()
     on = workflow.get(True, workflow.get("on"))
-    assert on["schedule"] == [{"cron": "47 6 1 * *"}]
+    assert on["schedule"] == [{"cron": "47 6 1 * *"}, {"cron": "47 6 3 * *"}]
     assert "workflow_dispatch" in on
     assert list(on) == ["schedule", "workflow_dispatch"], "on nothing else"
 
@@ -655,6 +912,9 @@ def test_the_write_token_is_kept_only_where_it_is_used():
         for job, steps in workflow["jobs"].items()
     }
     assert checkouts["resolve"]["with"] == {"persist-credentials": False}
+    assert checkouts["owed"]["with"] == {
+        "persist-credentials": False
+    }, "the job that asks leaves none behind either"
     assert "persist-credentials" not in checkouts["propose"].get("with", {})
     token = next(
         step
@@ -665,11 +925,120 @@ def test_the_write_token_is_kept_only_where_it_is_used():
     assert "github.token" not in yaml.safe_dump(workflow["jobs"]["resolve"])
 
 
-def test_both_jobs_end_and_neither_waits_for_the_month():
+def test_the_job_that_asks_may_read_and_nothing_else():
+    """The question is put with the run's own token, which asks to read the
+    repository's contents, for the script, and actions, for the runs. It
+    writes nothing, and runs nothing of anyone else's."""
+    workflow = the_workflow()
+    job = workflow["jobs"]["owed"]
+    assert job["permissions"] == {"contents": "read", "actions": "read"}
+    assert job["outputs"] == {"owed": "${{ steps.ask.outputs.owed }}"}
+    asking = next(step for step in job["steps"] if step.get("env", {}).get("GH_TOKEN"))
+    assert asking["env"]["GH_TOKEN"] == "${{ github.token }}"
+    assert (
+        asking["env"]["STARTED"] == "${{ github.event_name }}"
+    ), "the step is told how the run was started by the run, not by the workflow"
+    words = "\n".join(
+        step.get("uses", "") + step.get("run", "") for step in job["steps"]
+    )
+    assert "scripts/refresh_lock.py owed" in words
+    assert not POETRY.search(words), "the job that asks runs Poetry"
+    for word in ("git push", "pr create", "pr edit", "pip install"):
+        assert word not in words, word
+
+
+def test_nothing_is_resolved_before_the_month_is_known_to_be_owed():
+    workflow = the_workflow()
+    jobs = workflow["jobs"]
+    assert jobs["resolve"]["needs"] == "owed"
+    assert jobs["resolve"]["if"] == "needs.owed.outputs.owed == 'yes'"
+    assert jobs["propose"]["needs"] == "resolve"
+
+
+def test_every_job_ends_and_none_waits_for_the_month():
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    for job in ("resolve", "propose"):
+    for job in ("owed", "resolve", "propose"):
         assert workflow["jobs"][job]["timeout-minutes"], job
+    assert workflow["jobs"]["owed"]["timeout-minutes"] <= 5
     assert workflow["jobs"]["resolve"]["timeout-minutes"] <= 30
+
+
+#: The question as the asking step puts it.
+THE_QUESTION = 'python3 scripts/refresh_lock.py owed --branch "$GITHUB_REF_NAME"'
+
+
+def asking(tmp_path, monkeypatch, started, stood_in):
+    """Run the asking step's own script as the workflow holds it, on the
+    branch ``main``, with the question stood in for by ``stood_in``; return
+    how it ended and what it wrote to the step's output and its summary."""
+    step = next(
+        step
+        for step in the_workflow()["jobs"]["owed"]["steps"]
+        if step.get("id") == "ask"
+    )
+    stood = step["run"].replace(THE_QUESTION, stood_in)
+    assert stood != step["run"], "the step no longer puts the question that way"
+    kept, said = tmp_path / "output", tmp_path / "summary"
+    monkeypatch.setenv("STARTED", started)
+    monkeypatch.setenv("GITHUB_REF_NAME", "main")
+    monkeypatch.setenv("GITHUB_OUTPUT", str(kept))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(said))
+
+    def wrote(path):
+        # A file the step had nothing to write is not written at all.
+        return path.read_text() if path.exists() else ""
+
+    done = subprocess.run(["bash", "-e", "-c", stood], capture_output=True, text=True)
+    return done, wrote(kept), wrote(said)
+
+
+@pytest.mark.parametrize(
+    ("code", "ends", "output", "summary"),
+    [
+        (0, 0, "owed=yes\n", ""),
+        (3, 0, "", "This month's refresh has run already: nothing to do.\n"),
+        (1, 1, "", ""),
+        (2, 2, "", ""),
+    ],
+)
+def test_the_asking_step_answers_each_exit_code_of_the_script(
+    tmp_path, monkeypatch, code, ends, output, summary
+):
+    """A scheduled run, with the script stood in for by one exit code at a
+    time: the month is still owed; it is not; and the two ways the answer
+    cannot be read, which end the step -- and the run -- red."""
+    done, kept, said = asking(tmp_path, monkeypatch, "schedule", f"(exit {code})")
+    assert done.returncode == ends, done.stderr
+    assert kept == output
+    assert said == summary
+
+
+def test_a_run_started_by_hand_is_owed_without_being_asked(tmp_path, monkeypatch):
+    """Whoever starts a run by hand means it: the script is not run, and
+    nothing is written but the answer."""
+    done, kept, said = asking(
+        tmp_path,
+        monkeypatch,
+        "workflow_dispatch",
+        'echo "asked" >> "$GITHUB_OUTPUT"; exit 99',
+    )
+    assert done.returncode == 0, done.stderr
+    assert kept == "owed=yes\n", "the script was asked"
+    assert said == ""
+
+
+def test_the_exit_codes_the_asking_step_reads_are_the_script_s():
+    """The step maps 0 to "owed" and 3 to "the month's refresh has run
+    already". These are the script's, read from the script."""
+    step = next(
+        step
+        for step in the_workflow()["jobs"]["owed"]["steps"]
+        if step.get("id") == "ask"
+    )
+    script = step["run"]
+    assert refresh.RESOLVED == 0 and '0) echo "owed=yes"' in script
+    assert refresh.NOTHING == 3
+    assert "3) echo \"This month's refresh has run already" in script
 
 
 @pytest.mark.parametrize(
