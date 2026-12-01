@@ -273,7 +273,8 @@ the lanes.
   which holds the same bytes. Not giving the JAR is no answer, a 429, an
   error of its own, a 403, which a limit kept too long can become, a
   transfer cut short, or other bytes than the pinned ones. Only a 404 is
-  final: the JAR is not there.
+  final: the JAR is not there. (Amended 2026-12-01: not from one host --
+  the note at the end.)
 * *Nothing had held a host to the JAR it answered:* a lane tested against
   whatever bytes came back. Each JAR is now pinned by one sha256, read from
   what Maven Central served and equal to the `.sha1` it publishes beside
@@ -299,7 +300,8 @@ the lanes.
   refusal it is; a download cut short there, or other bytes than the
   pinned ones, ends the same way; what such an answer left on disk is not
   left, by whichever way the step then ends; where no host gives the
-  pinned bytes the step says so and nothing is left; a 404 is one request;
+  pinned bytes the step says so and nothing is left; a 404 is one request
+  (amended 2026-12-01: one to each host, and final only from every one);
   two hosts down leave nothing. The pinned digests are read from the JARs
   a lane has just downloaded, by `hashlib` and not by the tool that
   checked them.
@@ -462,6 +464,51 @@ Amended 2026-11-29, later: the lock is resolved again once a month.
   own runs on it, the lanes and the pre-flight, were green on their first
   attempts.
 * *What a person owes it each month:* one approval, and one merge.
+====
+
+[NOTE]
+====
+Amended 2026-12-01: a 404 that was not final, and a lane cancelled.
+
+* Run 46682999647, attempt 1 (PR #99, a commit of two documents), went
+  red before a test ran, as run 46258138506 had. In the lane on 3.12 the
+  step "Download Deequ JAR" was answered, forty milliseconds in,
+  `curl: (22) The requested URL returned error: 404` -- by Maven Central,
+  its first host, for `deequ-2.0.21-spark-3.5.jar`. By the step's own
+  rule, "only a 404 is final: the JAR is not there", it stopped there, and
+  the mirror was not asked. The matrix then cancelled the lane on 3.13,
+  whose tests were running, and `build` failed with them.
+* *The 404 was false.* The lane on 3.13 of the same run was given that
+  file, from that address, two seconds later: its step began at
+  15:46:40.86 UTC, the other was refused at 15:46:38.78. Every run of the
+  week before had fetched it from there. Asked at 15:49 UTC, the file
+  answered 200 with 2,230,155 bytes, three times of three, from Maven
+  Central and from the mirror alike. The failed jobs were rerun with that
+  written on the pull request first; attempt 2 was green, with the step
+  quiet in both lanes.
+* *So a 404 is not final from one host.* It is one request to the host
+  that gives it -- it is not "not now", and is not retried there -- and the
+  other host is asked. It is final when every host gives it, and is then
+  said at once, as before. The rule had rested on a host knowing its own
+  catalogue; measured, an edge of Maven Central's does not always.
+* *One lane's failure does not cancel the other's evidence.* Twice now a
+  lane has been cancelled by the matrix while it was being served, or
+  running its tests: the lane on 3.13 of run 46258138506, and of run
+  46682999647. `fail-fast: false` on the public lane's matrix, where the
+  owner lane's already said it. `build` still waits for every lane and
+  fails on any; what changes is that a lane's red no longer costs the
+  other lane's answer.
+* *Held by* `dq/tests/test_ci_workflow_contract.py`, with the step run as
+  each lane holds it against the local remote: a 404 at the first host is
+  one request there, and the JAR is taken from the other; a 404 from every
+  host is final, one request to each, and nothing is left; and no test
+  lane's matrix fails fast. Ten ways the step and the matrix could regress
+  -- a 404 from the first host taken as final, as before; one from every
+  host taken as success; a 404 retried at its host; the mirror never
+  asked; a host's answer not held to the pinned bytes; what it answered
+  left on disk; either lane's matrix failing fast, or left to GitHub's
+  default -- were put back one at a time, the step into both lanes at
+  once, and each fails a test.
 ====
 
 Links: ADR-009; ADR-012; SPEC-008; SPEC-003.
