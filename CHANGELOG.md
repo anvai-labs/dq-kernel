@@ -88,6 +88,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   never by the job that runs the tests. Each test lane now fetches it before
   its tests -- the same download, held to the same digest -- and tells pytest
   where it is.
+- **A test that says nothing was logged hears only the kernel's loggers.**
+  In one CI run (46686515620) a test that had turned the root logger up to
+  INFO counted nine of py4j's reports as its own -- the JVM saying it had
+  garbage-collected Python objects -- and failed. It turns up the kernel's
+  logger now and keeps only its records; and a new contract in
+  `dq/tests/test_test_isolation.py` keeps every test that counts records
+  from turning up the root logger (SPEC-009).
 - **The test step's limit follows the suite.** It was ten minutes, written
   when the suite took four; a lane took 7.1 minutes on 2026-11-29. The limit
   is the guard against a hang, so it moved rather than the suite: twenty
