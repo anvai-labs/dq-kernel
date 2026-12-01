@@ -2,7 +2,7 @@
 :toc:
 :sectlinks.
 
-Status: In Progress
+Status: Verified — CI run 46354215116 green on PR #99: 3595 passed on Python 3.13 (96.82% line, 95.29% branch) and 3616 on 3.12, 189 changed lines at 100%
 Date: 2026-11-29 +
 Driven by: ADR-011, ADR-002, ADR-012 +
 Milestone: M2 +
