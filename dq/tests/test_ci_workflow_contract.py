@@ -335,9 +335,11 @@ def test_both_lanes_take_the_same_jar_download():
     on a rerun with nothing changed each time: twice on a server error that
     wget tried once (the SPEC-019 Verified run, a Dependabot run), and once --
     run 46258138506 -- on a 429 that outlasted two minutes of retries, to one
-    lane, while the other lane was being served. A run that fails on a remote
-    and passes on a rerun says nothing about the commit. And nothing held a
-    host to the JAR it answered."""
+    lane, while the other lane was being served. And once on 2026-12-01 --
+    run 46682999647 -- on a 404 that was false: Maven Central answered it for
+    a JAR the other lane was being given in the same minute. A run that fails
+    on a remote and passes on a rerun says nothing about the commit. And
+    nothing held a host to the JAR it answered."""
     scripts = []
     for workflow, step in jar_downloads().items():
         script = step.get("run", "")
@@ -346,7 +348,7 @@ def test_both_lanes_take_the_same_jar_download():
         assert "--fail" in script, f"{workflow}: an error page saved as a JAR"
         assert (
             "--retry-all-errors" not in script
-        ), f"{workflow}: a wrong address is a 404, and is said at once"
+        ), f'{workflow}: a 404 is not "not now": it is not retried at the host that gives it'
         assert re.search(r"--retry [1-9]", script), f"{workflow}: nothing is retried"
         assert re.search(
             r"--retry-max-time [1-9]", script
@@ -573,14 +575,41 @@ def test_a_bad_minute_at_a_host_is_retried_there_and_only_there(remote, tmp_path
 
 @pytest.mark.skipif(not shutil.which("curl"), reason="the step downloads with curl")
 @needs_digest_tool
-def test_a_wrong_address_is_said_at_once(remote, tmp_path):
-    """Not ``--retry-all-errors``: a 404 is not "not now". One request, the
-    other host not asked, nothing saved."""
+def test_a_404_from_the_first_host_is_not_final_and_the_other_is_asked(
+    remote, tmp_path
+):
+    """Run 46682999647: Maven Central answered 404 for a JAR that the other
+    lane of the run was being given in the same minute, and the step stopped
+    there. A 404 from one host is not final. One request to the host that
+    gives it -- a 404 is not "not now" -- and the other host is asked, and
+    gives the JAR."""
+    origin, hits = remote
+    where = tmp_path / "false-404"
+    code, said, left, _ = run_step("ci.yml", origin, hits, ("missing", "ok"), where)
+    assert code == 0, said
+    assert left == THE_JARS
+    assert what_is_held(where) == [answered(path) for _p, path, _d in JARS]
+    for _placed, path, _digest in JARS:
+        assert hits.get(f"/missing/{path}") == 1, hits  # once there: not retried
+        assert hits.get(f"/ok/{path}") == 1, hits
+    assert len(hits) == 2 * len(JARS), hits
+    # Said as what it was, each time: the other lane can read why it was asked.
+    assert said.count("returned error: 404") == len(JARS), said
+
+
+@pytest.mark.skipif(not shutil.which("curl"), reason="the step downloads with curl")
+@needs_digest_tool
+def test_a_404_from_every_host_is_final_and_is_said_at_once(remote, tmp_path):
+    """A 404 from every host is final: the JAR is not there. Not
+    ``--retry-all-errors`` -- a 404 is not "not now" -- so one request to
+    each, and the second JAR is not asked for; nothing saved."""
     origin, hits = remote
     where = tmp_path / "wrong-address"
-    code, said, left, _ = run_step("ci.yml", origin, hits, ("missing", "ok"), where)
+    code, said, left, _ = run_step(
+        "ci.yml", origin, hits, ("missing", "missing"), where
+    )
     assert code == 1 and "returned error: 404" in said, said
-    assert sum(hits.values()) == 1, hits
+    assert hits == {f"/missing/{JARS[0][1]}": 2}, hits  # each host once, then stopped
     assert left == []
     # Said as what it is: no digest was asked of a file that was never fetched.
     assert "No such file" not in said, said
@@ -783,3 +812,15 @@ def test_the_hang_guard_sits_well_above_the_suite():
         job_limit = int(job["timeout-minutes"])
         assert step_limit >= 20, (workflow, step_limit)
         assert job_limit >= step_limit + 5, (workflow, job_limit, step_limit)
+
+
+def test_no_test_lane_is_cancelled_by_the_other_s_failure():
+    """Twice a lane was cancelled by the matrix while it was being served or
+    running its tests -- the lane on 3.13 of run 46258138506, and of run
+    46682999647 -- and its evidence went with it. The lanes are each run to
+    their own end; `build` waits for every one and fails on any (SPEC-009,
+    amended 2026-12-01)."""
+    for workflow, job in jobs_that_test().items():
+        assert (
+            job["strategy"].get("fail-fast") is False
+        ), f"{workflow}: one lane's red cancels the other lane's evidence"

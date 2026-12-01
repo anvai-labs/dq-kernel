@@ -69,10 +69,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lane of PR #91's run was refused eight times in two minutes while the other
   lane was being served. After its retries, a host that has not given the JAR
   is not asked again -- the same path is asked of Google's mirror of Maven
-  Central -- and only a 404 is final. A transfer cut short counts as not
-  given: curl reports it with the 200 it was answered, and does not retry it.
-  And each JAR is now pinned by one sha256, which nothing had checked before.
-  Both lanes take the same step.
+  Central -- and a 404 is final only from every host. A transfer cut short
+  counts as not given: curl reports it with the 200 it was answered, and does
+  not retry it. And each JAR is now pinned by one sha256, which nothing had
+  checked before. Both lanes take the same step.
+- **A false 404 no longer fails a lane before a test runs, and one lane's
+  failure no longer cancels the other's** (SPEC-009). In one lane of a run
+  Maven Central answered 404 for the Deequ JAR while the other lane was being
+  given it (run 46682999647); the step had taken a 404 from its first host as
+  final, and never asked the mirror. A 404 is now final only when every host
+  gives it, and is not retried at a host that gives it. And the public
+  lane's matrix no longer fails fast, as the owner lane's did not: twice a
+  lane's red cancelled the other lane while it was being served or running
+  its tests. `build` still waits for every lane, and fails on any.
 - **The link check's own tests run in CI.** Two tests that run the real
   `lychee` against a remote on a bad half hour had been skipped in every CI
   run: the checker was downloaded by the job that checks the links, and

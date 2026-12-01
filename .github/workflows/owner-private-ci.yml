@@ -165,7 +165,11 @@ jobs:
       # mirror of Maven Central, which holds the same bytes. Not giving the
       # JAR is no answer, a 429, an error of its own, a transfer cut short
       # (which curl reports with the status 200 it was answered), or other
-      # bytes than the pinned ones. Only a 404 is final: the JAR is not there.
+      # bytes than the pinned ones. A 404 is none of these either, and is not
+      # final from one host: run 46682999647 was answered 404 by Maven
+      # Central for a JAR the other lane was being given in the same
+      # minute. One request to the host that gives it, then the other is
+      # asked. It is final when every host gives it.
       - name: Download Deequ JAR
         run: |
           mkdir -p lib
@@ -177,7 +181,6 @@ jobs:
             local code host
             for host in https://repo1.maven.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
               code="$(curl "${retry[@]}" --output "$3" --write-out '%{http_code}' "$host/$2")" || true
-              [ "$code" = 404 ] && return 1
               if [ "$code" = 200 ] && echo "$1  $3" | sha256sum --check --strict --status; then
                 return 0
               fi
