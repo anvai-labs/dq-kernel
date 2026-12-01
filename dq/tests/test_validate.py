@@ -59,28 +59,39 @@ def test_validate_config_accepts_businessrules_engine_with_checks(tmp_path):
     assert validate_config(path) is True
 
 
+def what_the_kernel_logged(caplog):
+    """Return the records of the kernel's own loggers, and no other thread's.
+
+    The root logger is the process's. Turned up, it hears py4j reporting
+    each command the JVM sends into Python -- among them the notices that
+    it has garbage-collected a Python object, which come in whatever test
+    is running. Nine of those were once counted as a command's (run
+    46686515620).
+    """
+    return [record for record in caplog.records if record.name.split(".", 1)[0] == "dq"]
+
+
 def test_a_caller_can_ask_for_the_verdict_without_the_report(tmp_path, caplog):
     """dq-suggest reports the verdict on the draft it wrote in its own words:
     the validator's line about a file would read as if the user had asked."""
-    caplog.set_level(logging.INFO)
+    caplog.set_level(logging.INFO, logger="dq")
     whole = (
         'dqframework { dqrules = [{ engine = "businessrules",'
         ' checks = [{ constraint = "NoNegativeValues" }] }] }\n'
     )
     broken = 'dqframework { dqrules = [{ engine = "deequ", checks = [] }] }\n'
-    before = len(caplog.records)
+    before = len(what_the_kernel_logged(caplog))
 
     assert validate_config_document(write_config(tmp_path, broken), report=False).errors
     assert validate_config_document(write_config(tmp_path, whole), report=False).valid
-    assert len(caplog.records) == before  # nothing logged, either way
+    assert len(what_the_kernel_logged(caplog)) == before  # nothing logged, either way
 
     validate_config_document(write_config(tmp_path, broken))
-    assert len(caplog.records) == before + 1 and caplog.records[-1].levelname == "ERROR"
+    said = what_the_kernel_logged(caplog)
+    assert len(said) == before + 1 and said[-1].levelname == "ERROR"
     validate_config_document(write_config(tmp_path, whole))
-    assert (
-        caplog.records[-1].levelname == "INFO"
-        and "valid" in caplog.records[-1].getMessage()
-    )
+    said = what_the_kernel_logged(caplog)
+    assert said[-1].levelname == "INFO" and "valid" in said[-1].getMessage()
 
 
 def test_validate_config_rejects_businessrules_without_checks(tmp_path):

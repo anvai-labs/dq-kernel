@@ -511,4 +511,46 @@ Amended 2026-12-01: a 404 that was not final, and a lane cancelled.
   once, and each fails a test.
 ====
 
+[NOTE]
+====
+Amended 2026-12-01, later: a test that says nothing was logged speaks for
+its own loggers.
+
+* Run 46686515620 (PR #101, Dependabot's `databricks-sdk` 0.171.0) failed
+  in the lane on 3.13 on one test, and the matrix cancelled the lane on
+  3.12. The other 3,594 passed, the timeliness check's among them. The
+  test -- `dq/tests/test_validate.py::test_a_caller_can_ask_for_the_verdict_without_the_report`
+  -- turns the root logger up to INFO and asks that a command logged
+  nothing. Nine records arrived while it looked, from `py4j.clientserver`
+  at INFO: "Received command g on object id p321", and the like for the
+  object ids `p310` to `p319`.
+* *What they were.* py4j's callback server reports, at INFO, each command
+  the JVM sends into Python, and knows two: `c`, a call, and `g`, the
+  notice that the JVM's collector has let go of a Python object it held.
+  A notice comes when the collector runs, on py4j's own thread, in
+  whatever test is executing. Measured over the suite on a lane replica
+  the same day, with that logger's level raised: 687 commands in 101
+  tests -- 349 calls, 327 notices, 11 connections closed -- and ten tests
+  heard only another test's bookkeeping, notices for objects the Deequ
+  tests had handed over. In the replica's run none landed in the test that
+  failed in CI; in CI nine did.
+* *So the claim is narrower than the process.* The test asks that the
+  kernel logged nothing: it turns up the kernel's logger and not the
+  root's, and keeps only the records of the kernel's loggers. A test that
+  turns up the root logger hears every thread in the process, the JVM's
+  collector among them.
+* *Held by* `dq/tests/test_test_isolation.py`, a third contract beside the
+  clock's and the root logger's: a test that turns up the root logger --
+  `caplog.set_level` or `caplog.at_level` at INFO or DEBUG, with no logger
+  named -- may ask whether a line is there, and may not count
+  `caplog.records`, take one of them, or ask that there are none. Every
+  test file is read for it, and the control is the test as it stood: on
+  it, the scan names each of its six claims. Thirteen ways the contract
+  could regress -- a record taken, a logger named still heard as the
+  root, whether a line is there taken for a claim, a level by its number
+  or by its name not read, a helper read as a test, the scan over the
+  files reading nothing -- were put back one at a time, and each fails a
+  test.
+====
+
 Links: ADR-009; ADR-012; SPEC-008; SPEC-003.

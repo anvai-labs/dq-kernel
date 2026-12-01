@@ -23,6 +23,14 @@ left it there for every test after: py4j's reports of each command to the
 JVM were then captured with everything else. The repository's conftest
 hands each test the logger as the last one left it; the second contract
 here runs two tests in a process of their own to see that it does.
+
+A test that turns the root logger up itself hears the same threads. One
+turned it to INFO to ask that a command logged nothing, and counted nine
+of py4j's reports as its own (run 46686515620): the JVM telling Python it
+had garbage-collected objects the Deequ tests had handed over, in the
+milliseconds the test was looking. The third contract here: a test that
+turns up the root logger may ask whether a line is there, and may not
+count the records, take one of them, or ask that there are none.
 """
 
 import ast
@@ -195,3 +203,179 @@ def test_without_that_guard_the_test_after_a_verbose_one_pays_for_it(tmp_path):
     assert result.returncode == 1, output
     assert "1 failed, 1 passed" in output
     assert "assert logging.getLogger().level == BEFORE" in output
+
+
+# ------------------------------------------- a claim that nothing was logged
+
+#: The levels to which turning the root logger up hears every thread's
+#: reports -- py4j's of the JVM's commands among them.
+HEARD_EVERYWHERE = {"DEBUG": 10, "INFO": 20}
+
+#: What a test reads when it speaks of the whole log.
+THE_WHOLE_LOG = ("caplog.records", "caplog.text")
+
+
+def hears_the_whole_process(function):
+    """Return whether a test turns up the root logger: the level caplog is
+    set to is INFO or DEBUG, and no logger is named."""
+    for node in ast.walk(function):
+        if not isinstance(node, ast.Call):
+            continue
+        if (dotted(node.func) or "") not in ("caplog.set_level", "caplog.at_level"):
+            continue
+        if any(keyword.arg == "logger" for keyword in node.keywords):
+            continue
+        level = node.args[0] if node.args else None
+        spelled = (dotted(level) or "").split(".")[-1]
+        if spelled in HEARD_EVERYWHERE or (
+            isinstance(level, ast.Constant) and level.value in HEARD_EVERYWHERE.values()
+        ):
+            return True
+    return False
+
+
+def speaks_for_the_whole_log(function):
+    """Return the lines where a test counts the records, takes one of them,
+    compares them, or asks that there are none."""
+    lines = []
+    for node in ast.walk(function):
+        counted = (
+            isinstance(node, ast.Call)
+            and dotted(node.func) == "len"
+            and bool(node.args)
+            and dotted(node.args[0]) in THE_WHOLE_LOG
+        )
+        # Whether a line is there is asked with ``in``; that may stand.
+        compared = (
+            isinstance(node, ast.Compare)
+            and not all(
+                isinstance(operation, (ast.In, ast.NotIn)) for operation in node.ops
+            )
+            and (
+                dotted(node.left) in THE_WHOLE_LOG
+                or any(dotted(side) in THE_WHOLE_LOG for side in node.comparators)
+            )
+        )
+        asked_empty = (
+            isinstance(node, ast.UnaryOp)
+            and isinstance(node.op, ast.Not)
+            and dotted(node.operand) in THE_WHOLE_LOG
+        )
+        taken = isinstance(node, ast.Subscript) and dotted(node.value) in THE_WHOLE_LOG
+        if counted or compared or asked_empty or taken:
+            lines.append(node.lineno)
+    return sorted(lines)
+
+
+def whole_log_claims_in(source):
+    """Return ``(test, line)`` wherever a test of ``source`` turns up the root
+    logger and then counts the records, takes one of them, or asks that
+    there are none."""
+    found = []
+    for function in ast.walk(ast.parse(source)):
+        if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if not function.name.startswith("test") or not hears_the_whole_process(
+            function
+        ):
+            continue
+        found.extend(
+            (function.name, line) for line in speaks_for_the_whole_log(function)
+        )
+    return found
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def test_x(caplog):\n    caplog.set_level(logging.INFO)\n    assert len(caplog.records) == before\n",
+        'def test_x(caplog):\n    caplog.set_level("INFO")\n    assert not caplog.records\n',
+        "def test_x(caplog):\n    with caplog.at_level(logging.DEBUG):\n        assert caplog.text == ''\n",
+        "def test_x(caplog):\n    caplog.set_level(logging.INFO)\n    assert caplog.records[-1].levelname == 'ERROR'\n",
+        "def test_x(caplog):\n    caplog.set_level(logging.INFO)\n    said = caplog.records[before:]\n",
+        "def test_x(caplog):\n    caplog.set_level(20)\n    assert caplog.records == []\n",
+        "def test_x(caplog):\n    caplog.set_level(logging.INFO)\n    assert [] == caplog.records\n",
+    ],
+)
+def test_a_test_that_turns_up_the_root_logger_and_counts_is_recognized(source):
+    ((name, _line),) = whole_log_claims_in(source)
+    assert name == "test_x"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        # One logger turned up: what it says is the test's to count.
+        'def test_x(caplog):\n    caplog.set_level(logging.INFO, logger="dq")\n    assert len(caplog.records) == before\n',
+        "def test_x(caplog):\n    with caplog.at_level(logging.INFO, logger=LOGGER):\n        before = len(caplog.records)\n",
+        # Whether a line is there: another thread's records do not answer it.
+        "def test_x(caplog):\n    caplog.set_level(logging.INFO)\n    assert 'wrote 2' in caplog.text\n",
+        "def test_x(caplog):\n    caplog.set_level(logging.INFO)\n    assert 'is valid' not in caplog.text\n",
+        # Not the root logger that is turned up.
+        "def test_x(caplog):\n    logger.setLevel(logging.INFO)\n    assert not caplog.records\n",
+        "def test_x(caplog):\n    caplog.set_level(logging.INFO, logger='dq.validate')\n    assert caplog.records == []\n",
+        # Not a test.
+        "def helper(caplog):\n    caplog.set_level(logging.INFO)\n    return len(caplog.records)\n",
+    ],
+)
+def test_a_test_that_hears_one_logger_or_asks_whether_a_line_is_there_is_left_alone(
+    source,
+):
+    assert whole_log_claims_in(source) == []
+
+
+#: The test as it stood in run 46686515620: the root logger up, and every
+#: record in the process counted as the validator's.
+THE_TEST_AS_IT_STOOD = '''def test_a_caller_can_ask_for_the_verdict_without_the_report(tmp_path, caplog):
+    """dq-suggest reports the verdict on the draft it wrote in its own words:
+    the validator's line about a file would read as if the user had asked."""
+    caplog.set_level(logging.INFO)
+    whole = (
+        'dqframework { dqrules = [{ engine = "businessrules",'
+        ' checks = [{ constraint = "NoNegativeValues" }] }] }\\n'
+    )
+    broken = 'dqframework { dqrules = [{ engine = "deequ", checks = [] }] }\\n'
+    before = len(caplog.records)
+
+    assert validate_config_document(write_config(tmp_path, broken), report=False).errors
+    assert validate_config_document(write_config(tmp_path, whole), report=False).valid
+    assert len(caplog.records) == before  # nothing logged, either way
+
+    validate_config_document(write_config(tmp_path, broken))
+    assert len(caplog.records) == before + 1 and caplog.records[-1].levelname == "ERROR"
+    validate_config_document(write_config(tmp_path, whole))
+    assert (
+        caplog.records[-1].levelname == "INFO"
+        and "valid" in caplog.records[-1].getMessage()
+    )
+'''
+
+
+def whole_log_claims_in_test_files(directory):
+    """Return ``(file, test, line)`` for every test file under ``directory``."""
+    found = []
+    for path in sorted(Path(directory).rglob("*.py")):
+        for name, line in whole_log_claims_in(path.read_text(encoding="utf-8")):
+            found.append((path.name, name, line))
+    return found
+
+
+@pytest.mark.parametrize("path", sorted(TESTS.rglob("*.py")), ids=lambda p: p.name)
+def test_no_test_counts_the_whole_process_s_log(path):
+    """Run 46686515620: nine of the JVM's own notices, counted as a command's."""
+    found = whole_log_claims_in(path.read_text(encoding="utf-8"))
+    assert found == [], (
+        f"{path.name}: {found[0][0]} at line {found[0][1]} turns up the root logger "
+        "and then counts every record in the process"
+    )
+
+
+def test_the_scan_names_the_test_that_failed_in_run_46686515620(tmp_path):
+    """The control: on the test as it stood, the scan over a directory finds
+    each of its six claims; over nothing, it finds nothing."""
+    assert whole_log_claims_in_test_files(tmp_path) == []
+    (tmp_path / "test_once.py").write_text(THE_TEST_AS_IT_STOOD, encoding="utf-8")
+    name = "test_a_caller_can_ask_for_the_verdict_without_the_report"
+    assert whole_log_claims_in_test_files(tmp_path) == [
+        ("test_once.py", name, line) for line in (10, 14, 17, 17, 20, 21)
+    ]
