@@ -45,7 +45,7 @@ filelock = ">=4.2.1"                # security: SQLite lock DB reopen fix
 pywin32-ctypes = {version = "^0.2.0", markers = "sys_platform == 'win32'"}
 
 # Optional heavy dependencies (install with poetry install -E <extra>)
-pyspark = {version = "3.5.9", optional = true}
+pyspark = {version = "3.5.10", optional = true}
 pydeequ = {version = "1.7.0", optional = true}
 boto3 = {version = "^1.26.0", optional = true}
 databricks-sdk = {version = ">=0.123,<0.171", optional = true}
