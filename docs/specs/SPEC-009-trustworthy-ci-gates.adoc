@@ -767,14 +767,19 @@ lowers a package.
   Poetry's `~` and read as no range, so such a requirement could never
   account for a loss (latent: this lock spells none). The excuse for a
   withdrawn requirement was silent where the other names its requirer,
-  and is now read per group, as the reading is. It could have excused a
-  package an extra still names, and no longer does. A marker naming an
+  and is now read per group, as the reading is, and says whose
+  requirement stopped holding. It could have excused a package an extra
+  still brings, and no longer does -- nor may such a package leave the
+  lock, nor one pyproject.toml still names: every lane installs every
+  extra, and a lock without them would not install. A marker naming an
   implementation is read for CPython and for PyPy. And the machine is
   read as four spellings over three systems -- not, as a line above said
-  at first, two machines. One thing stays as it is, and is said here: a
-  minor is tried at its first patch and at a high one, so a block capped
-  below the patch the runner itself runs is read as held -- compared,
-  never passed over.
+  at first, two machines. And where a version is lost from one group on
+  one Python and from another on another, the message says the pairs,
+  where it had said only "gone". One thing stays as it is, and is said
+  here: a minor is tried at its first patch and at a high one, so a
+  block capped below the patch the runner itself runs is read as held --
+  compared, never passed over.
 * *Held by* `dq/tests/test_check_lock.py`: the rule on locks written for
   each way of asking and each way of lowering, Python by Python, and
   for each form Poetry writes a requirement or a marker in; an excerpt
@@ -786,16 +791,20 @@ lowers a package.
   as no lock Poetry wrote; the repository's lock as it
   stands, read against itself and collapsed package by package; and
   the step as the workflow holds it, run in a real repository against a
-  real remote. Seventy-eight ways the reading and the step could
-  regress -- the change's own statement of its Pythons read before
-  pyproject's; a lock for fewer Pythons reading; a minor named by its
-  first patch alone; a marker naming a machine read for the runner's
-  alone; a block's groups forgotten, and a block of every group read as
-  main's alone; a requirement scoped by its block forgotten; a list of
-  tables read by its first; a requirement that did not change
-  accounting for a loss; a package an extra brings excused -- were put
-  back one at a time, sixty-six of the script and twelve of the
-  workflow, and each fails a test. Two things building it found, each
+  real remote. Ninety-two ways the reading and the step could regress
+  -- the change's own statement of its Pythons read before pyproject's;
+  a lock for fewer Pythons reading; a minor named by its first patch
+  alone; a marker naming a machine, or an implementation, read for the
+  runner's alone; a block's groups forgotten, and a block of every group
+  read as main's alone; a requirement scoped by its block forgotten,
+  and by its block's groups, and a block's marker for another group
+  scoping it; a list of tables read by its first; the standard's `~=`
+  taken for Poetry's `~`; a requirement that did not change accounting
+  for a loss; one that still holds read as withdrawn; a package an extra
+  brings excused, or gone unremarked while pyproject still names it; a
+  loss anywhere said as everywhere's -- were put back one at a time,
+  eighty of the script and twelve of the workflow, and each fails a
+  test. Two things building it found, each
   now a test: the excuse written for a withdrawn requirement was
   written too wide, and would have excused the lowering of any package
   an extra brings -- which every lane installs; and a block held for

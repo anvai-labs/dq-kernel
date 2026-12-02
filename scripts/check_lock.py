@@ -84,6 +84,9 @@ AN_EXTRA = re.compile(r"""\bextra\s*==\s*['"]([^'"]+)['"]""")
 #: A marker naming a machine, which is read as more than the one running this.
 A_MACHINE = re.compile(r"sys_platform|platform_|os_name|implementation_")
 
+#: An implementation as a marker names it, which is read as more than CPython.
+AN_IMPLEMENTATION = re.compile(r"platform_python_implementation|implementation_")
+
 #: The Pythons a lock may name, minor by minor: the project's range picks some.
 PYTHONS = [f"3.{minor}" for minor in range(6, 16)]
 
@@ -98,6 +101,9 @@ SYSTEMS = (
     {"sys_platform": "darwin", "platform_system": "Darwin", "os_name": "posix"},
     {"sys_platform": "win32", "platform_system": "Windows", "os_name": "nt"},
 )
+
+#: The implementations a marker is read on, as a marker names them.
+IMPLEMENTATIONS = (("CPython", "cpython"), ("PyPy", "pypy"))
 
 #: Poetry's shorthand for a range: ``^1.2.3``, ``^0.2``, ``~1``, ``~1.2``.
 CARET = re.compile(r"\^(\d+)(?:\.(\d+))?(?:\.(\d+))?$")
@@ -161,7 +167,12 @@ def the(spec: str) -> SpecifierSet:
 
 
 def names(spec: str, python: str) -> bool:
-    """Return whether a range names a Python: when any patch of it is in the range."""
+    """Return whether a range names a Python: when any patch of it is in the range.
+
+    A minor is tried at its first patch and at a high one. So a block
+    capped below the patch the runner itself runs is read as held there
+    -- compared, never passed over.
+    """
     return any(
         the(spec).contains(Version(f"{python}.{patch}"), prereleases=True)
         for patch in PATCHES
@@ -190,29 +201,36 @@ def _holds(marker: str, python: str) -> bool:
     """Return whether a marker's text holds for a Python.
 
     A marker naming a machine is read on Linux, macOS and Windows, on
-    the machines they run on, and not on the one running this alone.
+    four spellings of the machine, for CPython and for PyPy, and not as
+    the one running this alone reads it.
     """
     try:
         read = Marker(marker)
         systems = SYSTEMS if A_MACHINE.search(marker) else ({},)
         machines = MACHINES if A_MACHINE.search(marker) else (None,)
+        engines = IMPLEMENTATIONS if AN_IMPLEMENTATION.search(marker) else (None,)
         patches = PATCHES if "python_full_version" in marker else PATCHES[:1]
         extras = ["", *sorted(set(AN_EXTRA.findall(marker)))]
         for patch in patches:
             for system in systems:
                 for machine in machines:
-                    environ = {
-                        **default_environment(),
-                        **system,
-                        "python_version": python,
-                        "python_full_version": f"{python}.{patch}",
-                    }
-                    if machine:
-                        environ["platform_machine"] = machine
-                    if any(
-                        read.evaluate({**environ, "extra": extra}) for extra in extras
-                    ):
-                        return True
+                    for engine in engines:
+                        environ = {
+                            **default_environment(),
+                            **system,
+                            "python_version": python,
+                            "python_full_version": f"{python}.{patch}",
+                        }
+                        if machine:
+                            environ["platform_machine"] = machine
+                        if engine:
+                            environ["platform_python_implementation"] = engine[0]
+                            environ["implementation_name"] = engine[1]
+                        if any(
+                            read.evaluate({**environ, "extra": extra})
+                            for extra in extras
+                        ):
+                            return True
         return False
     except ValueError as refused:
         raise Unreadable(f"the marker {marker!r}: {refused}") from refused
@@ -375,10 +393,12 @@ def asked_by_pyproject(before: dict, after: dict, name: str) -> bool:
 def entries_of(block: dict) -> dict:
     """Return what a block requires, by package.
 
-    ``{package: {(range, the block's markers, the entry's marker), ...}}``.
-    A requirement stated as a list of tables is read as each of them.
+    ``{package: {(range, the block's groups, the block's markers, the
+    entry's marker), ...}}``. A requirement stated as a list of tables
+    is read as each of them.
     Only a hard one is kept: not ``optional``, which an extra lets in.
     """
+    held = tuple(sorted(held_for(block)))
     scope = tuple(sorted(terms(block).items()))
     asked: dict = {}
     for name, entry in (block.get("dependencies") or {}).items():
@@ -388,6 +408,7 @@ def entries_of(block: dict) -> dict:
             asked.setdefault(canonical(name), set()).add(
                 (
                     str(one.get("version", "*")) if isinstance(one, dict) else str(one),
+                    held,
                     scope,
                     one.get("markers") if isinstance(one, dict) else None,
                 )
@@ -398,7 +419,8 @@ def entries_of(block: dict) -> dict:
 def requirements(blocks_of: dict) -> dict:
     """Return, for each locked package, what the others require of it.
 
-    ``{package: {requirer: {(range, block's markers, entry's marker), ...}}}``.
+    ``{package: {requirer: {(range, block's groups, block's markers,
+    entry's marker), ...}}}``.
     An extra never requires -- an extra nobody enables installs nothing
     -- and a package never requires itself.
     """
@@ -413,34 +435,61 @@ def requirements(blocks_of: dict) -> dict:
     return found
 
 
-def holds_entry(entry: tuple, python: str) -> bool:
-    """Return whether a requirement holds for a Python: by its own marker,
-    and by the marker of the block that states it."""
-    _, scope, marker = entry
+def holds_entry(entry: tuple, python: str, group: str | None = None) -> bool:
+    """Return whether a requirement holds for a Python -- and, where a
+    group is given, for that group: by the groups of the block that states
+    it, by that block's marker, and by the entry's own."""
+    _, held, scope, marker = entry
+    if group is not None and group not in held and "*" not in held:
+        return False
     if not holds(marker, python):
         return False
-    said = [held for _, held in scope if held]
-    return not said or any(holds(held, python) for held in said)
+    said = [
+        held_marker
+        for named, held_marker in scope
+        if held_marker and (group is None or named in (group, "*"))
+    ]
+    return not said or any(holds(held_marker, python) for held_marker in said)
 
 
-def needed_there(requirements_of: dict, name: str, python: str) -> bool:
-    """Return whether anything requires a package on a Python."""
+def needed_there(
+    requirements_of: dict, name: str, python: str, group: str | None = None
+) -> bool:
+    """Return whether anything requires a package for a Python and, where
+    a group is given, for that group."""
     return any(
-        holds_entry(entry, python)
+        holds_entry(entry, python, group)
         for entries in requirements_of.get(name, {}).values()
         for entry in entries
     )
 
 
+def withdrawn_there(
+    before: dict, after: dict, name: str, python: str, group: str
+) -> set:
+    """Return the packages that required ``name`` for a Python and a group
+    in the base lock, and do not in the change's."""
+    return {
+        requirer
+        for requirer, entries in before.get(name, {}).items()
+        if any(holds_entry(entry, python, group) for entry in entries)
+        and not any(
+            holds_entry(entry, python, group)
+            for entry in after.get(name, {}).get(requirer, set())
+        )
+    }
+
+
 def pep440(spec: str) -> str:
     """Return a range as Poetry spells it as the packaging standard does:
-    ``^`` and ``~`` are Poetry's own shorthand, read as Poetry reads them."""
+    ``^`` and ``~`` are Poetry's own shorthand, read as Poetry reads them,
+    and ``~=`` is the standard's own, and goes through as it is."""
     clauses = []
     for clause in str(spec).split(";")[0].split(","):
         clause = clause.strip()
         if clause in ("", "*"):
             continue
-        if clause[0] in "^~":
+        if clause[0] == "^" or (clause[0] == "~" and clause[1:2].isdigit()):
             numbers = (CARET if clause[0] == "^" else TILDE).match(clause)
             if not numbers:
                 raise ValueError(f"no range in {clause!r}")
@@ -478,10 +527,17 @@ def admits(entry: tuple, version: str) -> bool:
 
 
 def forced_by(
-    before: dict, after: dict, updated: set, name: str, version: str, python: str
+    before: dict,
+    after: dict,
+    updated: set,
+    name: str,
+    version: str,
+    python: str,
+    group: str,
 ):
     """Return the package that requires ``name`` and accounts for a version's
-    loss on a Python, with what it now requires; ``None`` when none does.
+    loss for a Python and a group, with what it now requires; ``None`` when
+    none does.
 
     Only a requirer that was itself updated -- one of ``updated``, whose
     versions differ between the locks -- answers: a package's
@@ -494,7 +550,7 @@ def forced_by(
             continue
         if not entries or entries == before.get(name, {}).get(requirer, set()):
             continue
-        applicable = [entry for entry in entries if holds_entry(entry, python)]
+        applicable = [entry for entry in entries if holds_entry(entry, python, group)]
         if applicable and not any(admits(entry, version) for entry in applicable):
             return requirer, sorted({entry[0] for entry in applicable})
     return None
@@ -502,6 +558,32 @@ def forced_by(
 
 def spelled(names_) -> str:
     return ", ".join(sorted(names_))
+
+
+def where_lost(pairs: set, the_pythons: list, *sides) -> str:
+    """Return where a version is lost, as a message says it: nothing for
+    everywhere; the Pythons, or the groups, that share one loss; and where
+    Python and group are paired differently, each pair."""
+    everywhere = {(python, group) for python in the_pythons for group in groups(*sides)}
+    if pairs == everywhere:
+        return ""
+    by_python: dict = {}
+    for python, group in pairs:
+        by_python.setdefault(python, set()).add(group)
+    the_groups = set(groups(*sides))
+    if all(held == next(iter(by_python.values())) for held in by_python.values()):
+        held = next(iter(by_python.values()))
+        for_python = (
+            ""
+            if set(by_python) == set(the_pythons)
+            else f" for Python {spelled(by_python)}"
+        )
+        in_group = "" if held == the_groups else f" in the {spelled(held)} group"
+        return for_python + in_group
+    return " for " + " and for ".join(
+        f"Python {python}{'' if held == the_groups else f' in the {spelled(held)} group'}"
+        for python, held in sorted(by_python.items())
+    )
 
 
 def lowered(before: tuple, after: tuple, accounted: list | None = None) -> list:
@@ -528,6 +610,15 @@ def lowered(before: tuple, after: tuple, accounted: list | None = None) -> list:
         != {block["version"] for block in new_blocks.get(package, [])}
     }
     the_pythons = pythons(new_pyproject, new_lock)
+    named_by_an_extra = {
+        canonical(match.group(0))
+        for its in new_blocks.values()
+        for block in its
+        for extra in (block.get("extras") or {}).values()
+        for requirement in extra
+        for match in [NAMED.match(str(requirement).strip())]
+        if match
+    }
     found, lost = [], {}
     said_by: set = set()
     for name in sorted(old_blocks):
@@ -537,41 +628,69 @@ def lowered(before: tuple, after: tuple, accounted: list | None = None) -> list:
         asked = asked_by_pyproject(old_constraints, new_constraints, name)
         named = any(key[1] == name for key in new_constraints)
         if name not in new_blocks:
-            if not asked and new_requirements.get(name):
-                found.append(
-                    (
-                        name,
-                        f"gone, while still required by {spelled(new_requirements[name])}",
-                    )
-                )
+            # Gone from the lock: said while anything still requires it --
+            # a package in the lock, pyproject.toml, or an extra, which
+            # every lane installs.
+            still = []
+            if new_requirements.get(name):
+                still.append(f"still required by {spelled(new_requirements[name])}")
+            if named:
+                still.append("still named by pyproject.toml")
+            if name in named_by_an_extra:
+                still.append("still brought by an extra")
+            if not asked and still:
+                found.append((name, f"gone, while {', '.join(still)}"))
             continue
         for python in the_pythons:
-            # A version may go from a Python where the change withdrew
-            # what required it there -- something did, and nothing does
-            # -- where pyproject does not name the package. What nothing
-            # ever required there is no such case: a package an extra
-            # lets in is installed with that extra, and is not excused.
-            unneeded = (
-                not named
-                and needed_there(old_requirements, name, python)
-                and not needed_there(new_requirements, name, python)
-            )
             for group in groups(old_blocks[name], new_blocks[name]):
+                # A version may go from a group on a Python where the change
+                # withdrew what required it there -- something did, and
+                # nothing does -- where pyproject does not name the package
+                # and no extra still brings it. What nothing ever required
+                # there is no such case: a package an extra lets in is
+                # installed with that extra, and is not excused.
+                withdrew = withdrawn_there(
+                    old_requirements, new_requirements, name, python, group
+                )
+                unneeded = (
+                    not named
+                    and name not in named_by_an_extra
+                    and bool(withdrew)
+                    and not needed_there(new_requirements, name, python, group)
+                )
                 is_now = locked(new_blocks[name], python, group)
                 for older in locked(old_blocks[name], python, group):
                     if any(at_least(newer, older) for newer in is_now):
                         continue
-                    if asked or unneeded:
+                    if asked:
+                        continue
+                    if unneeded:
+                        if (
+                            accounted is not None
+                            and (name, older, python, "withdrawn") not in said_by
+                        ):
+                            said_by.add((name, older, python, "withdrawn"))
+                            accounted.append(
+                                f"{name} {older} on Python {python}: nothing requires it "
+                                f"there; what did -- {spelled(withdrew)} -- requires it "
+                                "there no more"
+                            )
                         continue
                     by = forced_by(
-                        old_requirements, new_requirements, updated, name, older, python
+                        old_requirements,
+                        new_requirements,
+                        updated,
+                        name,
+                        older,
+                        python,
+                        group,
                     )
                     if by is not None:
                         if (
                             accounted is not None
-                            and (name, older, python) not in said_by
+                            and (name, older, python, "forced") not in said_by
                         ):
-                            said_by.add((name, older, python))
+                            said_by.add((name, older, python, "forced"))
                             accounted.append(
                                 f"{name} {older} on Python {python}: not admitted by "
                                 f"{by[0]}, which requires {', '.join(by[1])}"
@@ -579,17 +698,8 @@ def lowered(before: tuple, after: tuple, accounted: list | None = None) -> list:
                         continue
                     lost.setdefault((name, older), []).append((python, group))
     for (name, older), where in sorted(lost.items()):
-        pythons_lost = sorted({python for python, _ in where})
-        groups_lost = {group for _, group in where}
-        for_python = (
-            ""
-            if pythons_lost == the_pythons
-            else f" for Python {spelled(pythons_lost)}"
-        )
-        in_group = (
-            f" in the {spelled(groups_lost)} group"
-            if groups_lost < set(groups(old_blocks[name], new_blocks[name]))
-            else ""
+        where_said = where_lost(
+            set(where), the_pythons, old_blocks[name], new_blocks[name]
         )
         left = sorted(
             {
@@ -601,7 +711,7 @@ def lowered(before: tuple, after: tuple, accounted: list | None = None) -> list:
         found.append(
             (
                 name,
-                f"{older} is gone{for_python}{in_group}, and {spelled(left) or 'nothing'} left",
+                f"{older} is gone{where_said}, and {spelled(left) or 'nothing'} left",
             )
         )
     return sorted(found)

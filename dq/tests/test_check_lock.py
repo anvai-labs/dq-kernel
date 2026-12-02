@@ -272,7 +272,19 @@ def test_a_package_added_is_not_a_downgrade(tmp_path):
 
 
 def test_a_package_nobody_requires_may_go(tmp_path):
-    assert lowered(tmp_path, head=without(THE_BASE, "b", "1.0")) == []
+    """A package pyproject does not name, which nothing in the lock
+    requires: it may leave."""
+    base = THE_BASE + (("orphan", "1.0"),)
+    assert lowered(tmp_path, base=base, head=THE_BASE) == []
+
+
+def test_a_package_pyproject_still_names_may_not_leave_the_lock(tmp_path):
+    """pyproject.toml names it still, and the lock holds it no more: the
+    lock would not install. Named in the branch and in the change alike,
+    the change did not ask."""
+    assert lowered(tmp_path, head=without(THE_BASE, "b", "1.0")) == [
+        ("b", "gone, while still named by pyproject.toml")
+    ]
 
 
 def test_a_package_pyproject_asked_about_may_go_while_still_required(tmp_path):
@@ -618,11 +630,18 @@ def test_a_requirer_bumped_beside_the_collapse_answers_for_nothing(tmp_path):
     assert lowered(tmp_path, base=base, head=head) == [THE_FINDING]
 
 
-def test_an_extra_never_requires(tmp_path):
-    """An extra nobody enables installs nothing: it does not keep a package
-    in the lock, and it does not answer for the package's loss."""
-    by_an_extra = (("a", "1.0", None, {"sql": ["sqlalchemy (>=2)"]}),)
-    assert lowered(tmp_path, base=by_an_extra + THE_BASE[2:], head=by_an_extra) == []
+def test_an_extra_never_answers_but_keeps_a_package_in_the_lock(tmp_path):
+    """An extra never answers for a package's loss -- a requirer bumped
+    beside the collapse excuses nothing, be its reach through an extra or
+    not -- and a package it brings may not leave the lock, which every
+    lane installs with every extra."""
+    by_an_extra = (
+        ("a", "1.0", None, {"sql": ["orphan (>=2)"]}),
+        ("orphan", "1.0"),
+    )
+    assert lowered(tmp_path, base=by_an_extra, head=by_an_extra[:1]) == [
+        ("orphan", "gone, while still brought by an extra")
+    ]
     head = a_bump(
         DEPENDABOT_S + (("pandas", "1.0", None, {"sql": ["sqlalchemy (>=2)"]}),),
         "pandas",
@@ -633,11 +652,11 @@ def test_an_extra_never_requires(tmp_path):
 
 def test_a_dependency_an_extra_gates_is_no_requirement(tmp_path):
     """``optional = true`` is a dependency an extra lets in: not a hard one."""
-    gated = {"sqlalchemy": {"version": ">=2.0", "optional": True}}
+    gated = {"orphan": {"version": ">=1.0", "optional": True}}
     assert (
         lowered(
             tmp_path,
-            base=(("a", "1.0", gated),) + THE_BASE[2:],
+            base=(("a", "1.0", gated), ("orphan", "1.0")),
             head=(("a", "1.0", gated),),
         )
         == []
@@ -696,16 +715,16 @@ def test_a_package_does_not_answer_for_itself(tmp_path):
     )
     assert check.requirements(
         check.blocks(check.read(a_side(tmp_path, "one", (itself,)))[1])
-    ) == {"greenlet": {"sqlalchemy": {(">=1", (), None)}}}
+    ) == {"greenlet": {"sqlalchemy": {(">=1", ("main",), (), None)}}}
 
 
 def test_a_requirer_only_on_one_side_is_read(tmp_path):
     """One package requires greenlet on the branch and another after the
     change: both are read, and neither is lost sight of."""
-    base = (("a", "1.0", {"greenlet": ">=1"}), ("greenlet", "3.5.6"))
-    head = (("c", "1.0", {"greenlet": ">=1"}),)
+    base = (("r1", "1.0", {"greenlet": ">=1"}), ("greenlet", "3.5.6"))
+    head = (("r2", "1.0", {"greenlet": ">=1"}),)
     assert lowered(tmp_path, base=base, head=head) == [
-        ("greenlet", "gone, while still required by c")
+        ("greenlet", "gone, while still required by r2")
     ]
 
 
@@ -1055,6 +1074,190 @@ def test_a_requirement_that_did_not_change_accounts_for_nothing_whatever_it_says
     assert lowered(tmp_path, base=strict, head=head) == [
         ("sqlalchemy", "2.1.9 is gone, and 2.0.58 left")
     ]
+
+
+# ------------------------------------------------------ what the third review left
+
+
+def test_the_standard_s_compatible_release_is_read_by_the_standard(tmp_path):
+    """`~=` is PEP 440's, not Poetry's `~`: it goes through as it is. By the
+    standard `~=2.1` is `>=2.1, ==2.*` -- which admits 2.2 -- and `~=2.1.0`
+    is `>=2.1.0, ==2.1.*`, which does not."""
+    admits = check.admits
+    assert check.pep440("~=2.1.0") == "~=2.1.0"
+    assert admits(("~=2.1", None), "2.2") and admits(("~=2.1", None), "2.1.9")
+    assert admits(("~=2.1.0", None), "2.1.10") and not admits(("~=2.1.0", None), "2.2")
+    # So a requirer spelling it accounts for a loss it forces, and for no other.
+    head = without(THE_BASE[:4], "a", "1.0") + (
+        ("a", "2.0", {"sqlalchemy": "~=2.0.58"}),
+    )
+    assert lowered(tmp_path, head=head) == []
+    head = without(THE_BASE[:4], "a", "1.0") + (("a", "2.0", {"sqlalchemy": "~=2.0"}),)
+    assert lowered(tmp_path, head=head) == [
+        ("sqlalchemy", "2.1.9 is gone, and 2.0.58 left")
+    ], "~=2.0 admits 2.1.9: nothing forces the loss"
+
+
+def test_a_version_nothing_requires_there_is_accounted_like_a_forced_one(tmp_path):
+    """The withdrawn-requirement excuse was silent where the other names
+    its requirer. It says now whose requirement stopped holding."""
+    base = (("r", "1.0", {"p": ">=1"}), ("p", "1.0"))
+    head = (
+        ("r", "2.0", {"p": {"version": ">=1", "markers": 'python_version == "3.12"'}}),
+        ("p", "1.0", None, None, {"main": 'python_version == "3.12"'}),
+    )
+    directory = a_side(tmp_path, "head", head)
+    accounted = []
+    assert (
+        check.lowered(
+            check.read(a_side(tmp_path, "base", base)), check.read(directory), accounted
+        )
+        == []
+    )
+    assert accounted == [
+        "p 1.0 on Python 3.13: nothing requires it there; what did -- r -- "
+        "requires it there no more"
+    ]
+
+
+def test_the_withdrawal_is_read_per_group_as_the_reading_is(tmp_path):
+    """Required in both groups before; the main group's requirer drops it
+    and the dev group's stands. The main group's loss goes, its withdrawal
+    named; had the main group's requirer stood too, the loss is refused."""
+    main_only = ("main-only", "1.0", {"p": ">=1"}, None, None, None, ["main"])
+    dev_only = ("dev-only", "1.0", {"p": ">=1"}, None, None, None, ["dev"])
+    base = (main_only, dev_only, ("p", "1.0", None, None, None, None, ["main", "dev"]))
+    head = (
+        ("main-only", "2.0", None, None, None, None, ["main"]),
+        dev_only,
+        ("p", "1.0", None, None, None, None, ["dev"]),
+    )
+    accounted = []
+    before = check.read(a_side(tmp_path, "base", base))
+    assert (
+        check.lowered(before, check.read(a_side(tmp_path, "head", head)), accounted)
+        == []
+    )
+    assert accounted == [
+        "p 1.0 on Python 3.12: nothing requires it there; what did -- main-only "
+        "-- requires it there no more",
+        "p 1.0 on Python 3.13: nothing requires it there; what did -- main-only "
+        "-- requires it there no more",
+    ]
+    stood = (main_only,) + head[1:]
+    assert check.lowered(before, check.read(a_side(tmp_path, "stood", stood))) == [
+        ("p", "1.0 is gone in the main group, and nothing left")
+    ]
+
+
+def test_a_withdrawal_in_one_group_does_not_answer_for_another(tmp_path):
+    """A requirer marked for the main group on 3.13 and for dev on 3.12,
+    updated to require below what was locked: on 3.12 only its dev block
+    stands, and it accounts for nothing in the main group there."""
+    for_main = (
+        "r",
+        "2.0",
+        {"x": "<2"},
+        None,
+        {"main": 'python_version == "3.13"'},
+    )
+    for_dev = ("r", "2.0", {"x": "<2"}, None, {"dev": 'python_version == "3.12"'})
+    base = (("x", "2.0"),) + THE_BASE[1:]
+    head = (for_main, for_dev, ("x", "1.0")) + THE_BASE[1:]
+    assert lowered(tmp_path, base=base, head=head) == [
+        ("x", "2.0 is gone for Python 3.12, and 1.0 left")
+    ], "x is held for the main group alone: on 3.12 the dev block's requirement does not reach it"
+
+
+def test_a_block_s_marker_for_another_group_scopes_no_requirement(tmp_path):
+    """One block, marked for the main group on 3.13 and for dev on 3.12,
+    updated to require below what was locked. Its requirement reaches the
+    dev group on 3.12 and the main group on 3.13 -- there it accounts for
+    the loss. In the main group on 3.12, and in dev on 3.13, it reaches
+    nothing: there nothing accounts for the loss, and it is refused."""
+    marks = {"main": 'python_version == "3.13"', "dev": 'python_version == "3.12"'}
+    x2 = ("x", "2.0", None, None, None, None, ["main", "dev"])
+    x1 = ("x", "1.0", None, None, None, None, ["main", "dev"])
+    base = (("r", "1.0", {"x": ">=2"}, None, marks),) + THE_BASE[1:2] + (x2,)
+    head = (("r", "2.0", {"x": "<2"}, None, marks),) + THE_BASE[1:2] + (x1,)
+    accounted = []
+    before = check.read(a_side(tmp_path, "base", base))
+    assert check.lowered(
+        before, check.read(a_side(tmp_path, "head", head)), accounted
+    ) == [
+        (
+            "x",
+            "2.0 is gone for Python 3.12 in the main group and for Python 3.13 "
+            "in the dev group, and 1.0 left",
+        ),
+    ]
+    assert sorted(accounted) == [
+        "x 2.0 on Python 3.12: not admitted by r, which requires <2",
+        "x 2.0 on Python 3.13: not admitted by r, which requires <2",
+    ]
+
+
+def test_a_requirement_that_still_holds_there_is_no_withdrawal(tmp_path):
+    """Read straight: what required a package there and still does is not
+    withdrawn, whoever else let go."""
+    old = {"p": {"r1": {(">=1", ("*",), (), None)}, "r2": {(">=1", ("*",), (), None)}}}
+    new = {"p": {"r2": {(">=1", ("*",), (), None)}}}
+    assert check.withdrawn_there(old, new, "p", "3.12", "main") == {"r1"}
+    assert check.withdrawn_there(new, new, "p", "3.12", "main") == set()
+
+
+def test_what_another_package_still_requires_there_is_not_withdrawn(tmp_path):
+    """Two requirers, one letting go and one standing: nothing was
+    withdrawn where the standing one still requires the package."""
+    base = (("r1", "1.0", {"p": ">=1"}), ("r2", "1.0", {"p": ">=1"}), ("p", "1.0"))
+    head = (
+        ("r1", "2.0"),
+        ("r2", "1.0", {"p": ">=1"}),
+        ("p", "1.0", None, None, {"main": 'python_version == "3.12"'}),
+    )
+    assert lowered(tmp_path, base=base, head=head) == [
+        ("p", "1.0 is gone for Python 3.13, and nothing left")
+    ]
+
+
+def test_a_package_an_extra_still_names_is_not_excused(tmp_path):
+    """The one way a package an extra brings could leave a lock unremarked:
+    its only hard requirer drops it while an extra still brings it. Every
+    lane installs every extra: the loss is refused, gone or lowered."""
+    by_an_extra = ("a", "1.0", None, {"with-x": ["x (>=1)"]})
+    base = (("r", "1.0", {"x": ">=1"}), by_an_extra, ("x", "1.0"))
+    assert lowered(tmp_path, base=base, head=(("r", "2.0"), by_an_extra)) == [
+        ("x", "gone, while still brought by an extra")
+    ]
+    assert lowered(
+        tmp_path, base=base, head=(("r", "2.0"), by_an_extra, ("x", "0.9.0"))
+    ) == [("x", "1.0 is gone, and 0.9.0 left")]
+
+
+@pytest.mark.parametrize(
+    "marker",
+    [
+        'platform_python_implementation == "PyPy"',
+        'implementation_name == "pypy"',
+    ],
+)
+def test_a_marker_naming_an_implementation_is_read_for_more_than_cpython(
+    tmp_path, marker
+):
+    base = (("a", "1.0", {"x": ">=1"}), ("x", "2.0", None, None, {"main": marker}))
+    head = (("a", "1.0", {"x": ">=1"}), ("x", "1.0", None, None, {"main": marker}))
+    assert [package for package, _ in lowered(tmp_path, base=base, head=head)] == ["x"]
+
+
+def test_a_pre_release_version_is_judged_by_the_range_as_the_range_says(tmp_path):
+    """A locked pre-release is asked of a requirer's range as any version
+    is: `>=2.0` admits `2.1.9rc1`, and a requirer spelling it forces
+    nothing; `>=2.2` does not, and forces the loss."""
+    assert check.admits((">=2.0", None), "2.1.9rc1") and not check.admits(
+        (">=2.2", None), "2.1.9rc1"
+    )
+    head = without(THE_BASE[:4], "a", "1.0") + (("a", "2.0", {"sqlalchemy": ">=2.2"}),)
+    assert lowered(tmp_path, head=head) == []
 
 
 # ---------------------------------------------------------------- the command
