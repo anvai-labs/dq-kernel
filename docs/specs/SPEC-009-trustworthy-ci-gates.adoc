@@ -727,14 +727,36 @@ lowers a package.
   if the change asked:
 ** by the package's own entry in `pyproject.toml` changing -- an entry
    removed asks for nothing;
-** by the Python range changing, in `pyproject.toml` or in the lock;
-** or, for one version, by a package that requires it having changed
-   what it requires of it to something that version does not satisfy,
-   on that Python.
-  An extra never requires: an extra nobody enables installs nothing. A
-  package never answers for itself. And what cannot be read -- a
-  requirement, a marker, a version -- excuses nothing: the loss is
-  refused.
+** or, for one version, by a package that requires it -- one that was
+   itself updated -- having changed what it requires of it to something
+   that version does not satisfy, on that Python.
+  A Python the change's range no longer names is compared no more: what
+  only it was given goes with it. An extra never requires: an extra
+  nobody enables installs nothing. A package never answers for itself.
+  And what cannot be read -- a requirement, a marker, a version --
+  excuses nothing: the loss is refused.
+* *Held by* `dq/tests/test_check_lock.py`: the rule on locks written for
+  each way of asking and each way of lowering, Python by Python; an
+  excerpt of the repository's lock and of what Dependabot made of it,
+  kept under `dq/tests/fixtures/dependabot` as the two were written --
+  refused, and refused again with each of the six packages that reach
+  `sqlalchemy` in that lock bumped beside it; the repository's lock as
+  it stands, read against itself; and the step as the workflow holds
+  it, run in a real repository against a real remote. Sixty-two ways
+  the reading and the step could regress -- a marker read for no extra,
+  a block locking a package for a group it is not held for, a requirer
+  answering without being updated, a requirement holding for every
+  Python, what cannot be read excusing a loss, a loss for one Python
+  said as every Python's -- were put back one at a time, fifty of the
+  script and twelve of the workflow, and each fails a test. One way
+  survived them all: a clause that let a changed Python range ask for
+  every package, which in this reading is dead -- a Python the range no
+  longer names is compared no more -- and it was taken out rather than
+  given a test to keep it alive.
+* *Read on the real locks:* the gate refuses the rewrite with `pandas`
+  bumped beside it, and the `2.1.9` block shadowed by its own markers,
+  as it refuses each of Dependabot's three -- `sqlalchemy -- 2.1.9 is
+  gone for Python 3.13, and 2.0.58 left` -- and passes #106 and #108.
 ====
 
 Links: ADR-009; ADR-012; SPEC-008; SPEC-003.
