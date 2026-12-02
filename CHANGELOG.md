@@ -104,6 +104,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when the suite took four; a lane took 7.1 minutes on 2026-11-29. The limit
   is the guard against a hang, so it moved rather than the suite: twenty
   minutes for the step, thirty for the job.
+- **A change to the lock can no longer quietly lower a package** (SPEC-009).
+  Three of Dependabot's pull requests were green in every lane while each
+  dropped the lock's SQLAlchemy 2.1.9 for Python 3.13 and handed it 2.0.58:
+  `poetry check --lock` compares the content hash alone, and a lane tests
+  whatever lock it is given. On a pull request the public lane's lint job now
+  reads the lock against the branch's (`scripts/check_lock.py`): a package
+  may not be lowered, or lost, unless the change asked for it.
 
 ## [0.4.0] - 2026-11-29
 

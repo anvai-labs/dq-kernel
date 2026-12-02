@@ -706,6 +706,25 @@ lowers a package.
   not have, where one that only lost a version was lowered itself and
   answers for nothing. Anything else is said, and fails the job, and
   `build` with it.
+* *Held by* `dq/tests/test_check_lock.py`: each of the three ways of
+  asking, and each way of lowering, on locks written for the rule; the
+  repository's own lock, with all but the lowest version of a package it
+  holds twice deleted; and the step as the workflow holds it, run in a
+  real repository against a real remote -- it refuses the collapse, and
+  passes a raise. Two things building it found, each now a test: a
+  package whose extra names itself (`sqlalchemy[mypy]`) would have
+  answered for its own downgrade, and so could never have been refused;
+  and a package that only lost a version would have answered for what
+  it requires. Thirty-seven ways the reading and the step could regress
+  -- a name's case, versions compared as text, a version left below
+  taken as no loss, pyproject never asking, the branch's files taken
+  from the change, the step run on a push where there is no branch --
+  were put back one at a time, twenty-six of the script and eleven of
+  the workflow, and each fails a test.
+* *Read on the real locks:* the gate refuses each of Dependabot's three
+  by name -- `sqlalchemy -- 2.1.9 is gone, and 2.0.58 left` -- and
+  passes #108, which makes the same three bumps with a lock written by
+  Poetry 2.5.2.
 ====
 
 Links: ADR-009; ADR-012; SPEC-008; SPEC-003.

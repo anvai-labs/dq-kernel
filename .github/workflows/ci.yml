@@ -37,6 +37,19 @@ jobs:
         run: poetry check --lock
       - name: Install dependencies
         run: poetry install --with dev
+      # A lane is green on whatever lock it is handed, and the check above
+      # reads pyproject's hash alone. Three of Dependabot's pull requests each
+      # dropped the lock's `sqlalchemy 2.1.9` -- the release Python 3.13 is
+      # given -- and every lane was green. So the lock is held to the branch's
+      # too: no package lowered that the change did not ask for (SPEC-009).
+      # The checkout fetched every branch; nothing is fetched here.
+      - name: No quiet downgrade in the lock
+        if: github.event_name == 'pull_request'
+        run: |
+          mkdir -p base
+          git show "origin/${{ github.base_ref }}:pyproject.toml" > base/pyproject.toml
+          git show "origin/${{ github.base_ref }}:poetry.lock" > base/poetry.lock
+          poetry run python scripts/check_lock.py --base base --head .
       - name: Check formatting
         run: poetry run black --check dq/
       # Not "without optional engine dependencies": the development group
