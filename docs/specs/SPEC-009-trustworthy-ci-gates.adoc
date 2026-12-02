@@ -698,33 +698,43 @@ lowers a package.
 * *So the lock is held to the branch's.* In the public lane's lint job,
   on a pull request, `scripts/check_lock.py` reads the two files on
   both sides -- the branch's from what the checkout fetched, the
-  change's from the tree -- and resolves nothing. A package's locked
-  versions may not go down, and none may go missing, unless the change
-  asked for it. It asks in one of three ways: the package's own entry
-  in `pyproject.toml` changed; nothing requires the package any more;
-  or a package that requires it was updated -- gained a version it did
-  not have, where one that only lost a version was lowered itself and
-  answers for nothing. Anything else is said, and fails the job, and
-  `build` with it.
-* *Held by* `dq/tests/test_check_lock.py`: each of the three ways of
-  asking, and each way of lowering, on locks written for the rule; the
-  repository's own lock, with all but the lowest version of a package it
-  holds twice deleted; and the step as the workflow holds it, run in a
-  real repository against a real remote -- it refuses the collapse, and
-  passes a raise. Two things building it found, each now a test: a
-  package whose extra names itself (`sqlalchemy[mypy]`) would have
-  answered for its own downgrade, and so could never have been refused;
-  and a package that only lost a version would have answered for what
-  it requires. Thirty-seven ways the reading and the step could regress
-  -- a name's case, versions compared as text, a version left below
-  taken as no loss, pyproject never asking, the branch's files taken
-  from the change, the step run on a push where there is no branch --
-  were put back one at a time, twenty-six of the script and eleven of
-  the workflow, and each fails a test.
-* *Read on the real locks:* the gate refuses each of Dependabot's three
-  by name -- `sqlalchemy -- 2.1.9 is gone, and 2.0.58 left` -- and
-  passes #108, which makes the same three bumps with a lock written by
-  Poetry 2.5.2.
+  change's from the tree -- and resolves nothing. What it refuses is
+  said, and fails the job, and `build` with it.
+* *A first reading compared sets of versions,* and refused each of
+  Dependabot's three by name. An independent adversarial review of it
+  found two ways through, both reproduced afterwards on `main`'s own
+  lock with that reading:
+** *A requirer answering too readily.* It excused a package's loss when
+   any package that requires it gained a version, and it read an extra
+   as a requirement. So Dependabot's rewrite passed whenever the same
+   change also bumped `pandas`, `polars`, `great-expectations`,
+   `duckdb-engine`, `packageurl-python` or `databricks-labs-dqx` -- and
+   it had refused #101, #102 and #103 only because `databricks-sdk`,
+   `pyspark` and `diff-cover` happen not to require `sqlalchemy`.
+** *Markers unread.* It read a block's version and not what the block
+   is marked for. With the `sqlalchemy 2.1.9` block kept and its
+   markers moved to a Python nothing runs, Python 3.13 was handed
+   2.0.58 while the set of versions stood: it passed. (Widening the
+   surviving block's markers is half of what Dependabot does; a tool
+   that kept both blocks and shadowed one is a line from it.)
+* *So the reading is of what each Python is locked at.* For each Python
+  the project supports, minor by minor, and each group of the lock, a
+  package is locked at the versions whose block is marked for that
+  Python and that group -- by its markers and by its own
+  `python-versions`. A version may not be lost there, gone with nothing
+  at or above it left; and a package may not be gone from the lock
+  while something still requires it. Either is the change's doing only
+  if the change asked:
+** by the package's own entry in `pyproject.toml` changing -- an entry
+   removed asks for nothing;
+** by the Python range changing, in `pyproject.toml` or in the lock;
+** or, for one version, by a package that requires it having changed
+   what it requires of it to something that version does not satisfy,
+   on that Python.
+  An extra never requires: an extra nobody enables installs nothing. A
+  package never answers for itself. And what cannot be read -- a
+  requirement, a marker, a version -- excuses nothing: the loss is
+  refused.
 ====
 
 Links: ADR-009; ADR-012; SPEC-008; SPEC-003.
