@@ -470,6 +470,31 @@ Amended 2026-11-29, later: the lock is resolved again once a month.
 
 [NOTE]
 ====
+Amended 2026-12-02, later: a refresh's table says when a moved package's
+own requirements moved with it.
+
+* *What an independent review of #106 found.* December's refresh listed
+  ten packages by version, and its description said that nothing else
+  was changed. The lock had also moved six lines of what four of the ten
+  require of their own: `boto3`'s floor on `botocore`; `narwhals`'s `dask`
+  extra, which gained a package; and the three OpenTelemetry packages'
+  exact pins on one another. All six followed from the bumps, and none
+  reaches this repository -- but `moved()` compared versions alone, so a
+  refresh could never have said it; and what it cannot say one month may
+  be what matters.
+* *So `moved()` reads each moved package's blocks*, its highest version
+  on each side, and returns what differs in what the package depends on
+  and in what its extras bring: one line for each requirement added,
+  changed or gone, with a table-valued requirement spelled as its table
+  says. The summary counts them, the table gains a second part that
+  lists them, the description says so -- and no longer says that nothing
+  else is changed. A package the lock did not hold is not asked: it has
+  no before. A package held twice is read at its highest version, which
+  is what an installation taking that version gets.
+====
+
+[NOTE]
+====
 Amended 2026-12-01: a 404 that was not final, and a lane cancelled.
 
 * Run 46682999647, attempt 1 (PR #99, a commit of two documents), went
