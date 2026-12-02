@@ -660,6 +660,18 @@ Amended 2026-12-01, at night: the month's refresh has a second chance.
   after its time, no run of the workflow had the `schedule` event, and
   the workflow read `active`. Of the week's scheduled events, one came
   13 h late and one, so far as the day could show, not at all.
+* *Seen in GitHub, the schedule's own answer.* The first of December's run
+  came, 20 h 53 min after its time: run 46804343712, the `schedule` event,
+  on `main` (`201e286`), created at 2026-12-02T03:40:52Z and done at
+  03:41:02Z, a success of ten seconds. The asking job said "A run of
+  lock-refresh.yml has succeeded on main since 2026-12-01: run
+  46774243471, a workflow_dispatch created at 2026-12-01T23:55:15Z. This
+  month's refresh is not owed again", and set no output: the resolving job
+  and the proposing one were skipped. It came while PR #106 stood open,
+  from 2026-12-01T23:56:03Z to 2026-12-02T04:36:55Z. As the workflow stood
+  before the second chance, it would have resolved the lock again and put
+  the result on the one branch -- the head of the pull request that was
+  waiting for its approval. A delayed run is late; this one was held.
 ====
 
 [NOTE]
@@ -815,10 +827,10 @@ lowers a package.
   as no lock Poetry wrote; the repository's lock as it
   stands, read against itself and collapsed package by package; and
   the step as the workflow holds it, run in a real repository against a
-  real remote. Ninety ways the reading and the step could regress -- the
-  change's own statement of its Pythons read before pyproject's; a lock
-  for fewer Pythons reading; a minor named by its first patch alone; a
-  marker naming a machine, or an implementation, read for the runner's
+  real remote. Ninety-four ways the reading and the step could regress --
+  the change's own statement of its Pythons read before pyproject's; a
+  lock for fewer Pythons reading; a minor named by its first patch alone;
+  a marker naming a machine, or an implementation, read for the runner's
   alone; a block's groups forgotten, and a block of every group read as
   main's alone; a requirement scoped by its block forgotten, by its own
   marker unread, and one that holds for every Python; a list of tables
@@ -828,8 +840,11 @@ lowers a package.
   pyproject marks for no Python of the range read as alive; a package
   pyproject names read as unnamed, or gone unremarked while it is named;
   a loss anywhere said as everywhere's, and where Python and group are
-  paired, the group unsaid -- were put back one at a time, seventy-eight
-  of the script and twelve of the workflow, and each fails a test. Three
+  paired, the group unsaid; a line of the standard's tables split at its
+  first semicolon, its marker unread or read from its own text, and a
+  line the standard cannot read read as unmarked -- were put back one at
+  a time, eighty-two of the script and twelve of the workflow, and each
+  fails a test. Three
   things building it found, each now a test: the excuse written for a
   withdrawn requirement was first written too wide; a block held for
   every group contributed no group to the comparison, so a change could
@@ -846,6 +861,43 @@ lowers a package.
   dev-only package updated and capping `sqlalchemy` below 2.1, and a
   package nothing hard requires leaving the lock while another's extra
   names it.
+* *A fifth review, of the changes made for the fourth, found no major* --
+  the two ways the fourth refused a legitimate refresh pass now, each
+  accounted for as it should be, and every attack the reviews before it
+  refused is refused still -- and one minor, taken in here. An entry of
+  the standard's tables had been split at its first semicolon for its
+  marker, and a URL may hold one. Measured on `main` (`794598c`): a
+  pyproject.toml naming `c @ https://host/c;q=1` made the gate exit 2 on
+  a lock that had not changed -- "cannot read the lock on both sides: the
+  marker 'q=1'" -- and say nothing of the package leaving it. Loud, and
+  a refusal of something legitimate: the one failure with no way round.
+  So a line of the standard's tables is read by the standard's own reader,
+  which takes that line as a requirement from a URL with no marker, and
+  finds a marker written after it; a line it cannot read is `Unreadable`.
+  A line of Poetry's own tables is read as it was, its marker after its
+  first semicolon: Poetry 2.5.0 refuses a marker written in one ("Could
+  not parse version constraint: ;"), and a URL there is a table's.
+* *Seen in GitHub.* PR #109's own runs, green in every job: 46814577918 on
+  the first reading, 46819832715 on the second, 46825278170 on the third,
+  46912223152 on the fourth and 46918282263 on the fifth (`40783c8`, the
+  one merged). Three pull requests were opened to see the gate answer in a
+  runner, and rebuilt on each reading; on the last:
+** #111 -- `main` with the gate and with Dependabot's own change of its
+   lock, run 46918410457: the lint job red at this step alone, exit 1 --
+   "sqlalchemy -- 2.1.9 is gone for Python 3.13, and 2.0.58 left".
+** #113 -- the same with a new package added that requires `sqlalchemy`,
+   its lock written by Poetry 2.5.2, run 46918430980: the same line, exit
+   1.
+** #114 -- the same with the lock's own statement of its Pythons
+   narrowed, run 46918439258: exit 2 -- "poetry.lock says it is for
+   >=3.12,<3.13, and pyproject.toml asks for >=3.12,<3.14".
+  In each, the two test lanes fail one test and pass the rest: this
+  gate's own test on the repository's lock, which since the third reading
+  fails rather than passes over a lock that lowers a package. The
+  control, #110 -- Dependabot's change on `main` without the gate, run
+  46820000620 -- was green in every job, SQLAlchemy 2.0.58 installed in
+  the 3.13 lane. The four were closed when #109 merged, and `main`'s run
+  on the merge (`794598c`), 46921010887, was green.
 ====
 
 Links: ADR-009; ADR-012; SPEC-008; SPEC-003.
