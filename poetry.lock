@@ -2066,7 +2066,7 @@ markers = {main = "extra == \"greatexpectations\" or extra == \"pandera\""}
 
 [[package]]
 name = "pandas"
-version = "3.1.2"
+version = "3.1.3"
 description = "Powerful data structures for data analysis, time series, and statistics"
 optional = true
 python-versions = ">=3.11"
