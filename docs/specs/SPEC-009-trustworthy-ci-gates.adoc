@@ -827,7 +827,7 @@ lowers a package.
   as no lock Poetry wrote; the repository's lock as it
   stands, read against itself and collapsed package by package; and
   the step as the workflow holds it, run in a real repository against a
-  real remote. Ninety-seven ways the reading and the step could regress --
+  real remote. Ninety-eight ways the reading and the step could regress --
   the change's own statement of its Pythons read before pyproject's; a
   lock for fewer Pythons reading; a minor named by its first patch alone;
   a marker naming a machine, or an implementation, read for the runner's
@@ -845,7 +845,7 @@ lowers a package.
   the standard cannot read read as unmarked, a table of Poetry's in a
   list read as a line, a list read by its first alone, judged before
   every line of it is read, or read as needing all -- were put back one
-  at a time, eighty-five of the script and twelve of the workflow, and
+  at a time, eighty-six of the script and twelve of the workflow, and
   each fails a test. Three
   things building it found, each now a test: the excuse written for a
   withdrawn requirement was first written too wide; a block held for
