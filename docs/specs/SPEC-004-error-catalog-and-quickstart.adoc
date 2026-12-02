@@ -60,16 +60,18 @@ as the code evolves.
 ====
 Amended 2026-12-02: Spark 3.5.10.
 
-The pin is exact, and it moved with the patch release; the six places
-that state the matrix moved with it -- `README.md`, `docs/index.adoc`,
-`docs/quickstart.adoc` (twice) and `docs/databricks-authentication.adoc`
--- for `dq-kernel[spark]` hands out what the pin names. What verifies
-the row is what verified it before: both lanes install PySpark 3.5.10
-with PyDeequ 1.7.0 and the Deequ `2.0.21-spark-3.5` JAR, on Java 17, and
-run the whole suite. Read from CI run 46701016891: 3773 passed, 12
-skipped, 5 xfailed on Python 3.12, and 3752, 21, 5 on 3.13. Nothing in
-the kernel keys on the patch version: the session is built for Spark
-`3.5`, and `dq.cli` only reports the version it finds.
+The pin is exact, and it moved with the patch release; seven statements
+of the matrix moved with it -- in `README.md`, `docs/index.adoc`,
+`docs/quickstart.adoc` (twice), `docs/databricks-authentication.adoc`,
+the compatibility matrix above, and the plan's decision line
+(`docs/modernization-plan.adoc`) -- for `dq-kernel[spark]` hands out
+what the pin names. What verifies the row is what verified it before:
+both lanes install PySpark 3.5.10 with PyDeequ 1.7.0 and the Deequ
+`2.0.21-spark-3.5` JAR, on Java 17, and run the whole suite. Read from
+CI run 46811641533, the run of the change that moved the pin: 3800
+passed, 12 skipped, 5 xfailed on Python 3.12, and 3779, 21, 5 on 3.13.
+Nothing in the kernel keys on the patch version: the session is built
+for Spark `3.5`, and `dq.cli` only reports the version it finds.
 
 The records that say a thing was measured on Spark 3.5.9 stay as they
 are. They are what was measured, and when.
