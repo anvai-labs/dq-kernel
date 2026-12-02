@@ -735,6 +735,31 @@ lowers a package.
   nobody enables installs nothing. A package never answers for itself.
   And what cannot be read -- a requirement, a marker, a version --
   excuses nothing: the loss is refused.
+* *A second independent review found the change still choosing what is
+  compared.* The Pythons read were taken from the change's own lock --
+  its `[metadata] python-versions`, a line the content hash does not
+  cover. Narrowed to `>=3.12,<3.13` in a lock carrying Dependabot's
+  whole collapse, 3.13 was compared no more and the gate passed it;
+  `poetry check --lock` exits 0 on that lock, and an install on Python
+  3.13 takes 2.0.58. The same family as the two before it: a requirer, a
+  block, and now a Python, each chosen by the change.
+* *So the range is pyproject's,* which the step before holds the lock's
+  hash to. The lock's own statement is read only where pyproject names
+  none, and a lock whose statement names fewer Pythons than pyproject
+  asks for is refused: no lock Poetry wrote from it. With that, what
+  the same review found the reading refusing or letting pass at its
+  edges, each now read as Poetry writes it. A minor is named by a range
+  when any patch of it is. A requirement stated as a list of tables is
+  read as each of them -- this lock holds two. One stated in a block
+  marked for a Python holds only there. A marker naming a platform is
+  read for Linux, macOS and Windows, on two machines, and not for the
+  runner's alone. Poetry's `^0`, `^0.0` and `~1` are read as Poetry
+  reads them. A dependency moved between pyproject's tables asks. And a
+  version that nothing requires on a Python any more may go there,
+  where pyproject does not name the package. When a loss is a
+  requirer's own doing, the gate says which requirer and with what
+  requirement -- for it takes the lock's word for it, and the monthly
+  resolve is what shows a requirement that lies.
 * *Held by* `dq/tests/test_check_lock.py`: the rule on locks written for
   each way of asking and each way of lowering, Python by Python; an
   excerpt of the repository's lock and of what Dependabot made of it,
