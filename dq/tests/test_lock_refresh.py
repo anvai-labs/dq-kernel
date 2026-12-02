@@ -403,6 +403,300 @@ def test_a_resolved_lock_s_table_carries_its_requirements(
     assert "| narwhals | extra dask: dask[dataframe] (>=2024.8)" in said
 
 
+# ----------------------------- as the real locks write it: December's four, and a list of tables
+
+REFRESHED = REPOSITORY_ROOT / "dq" / "tests" / "fixtures" / "refresh"
+
+
+def read(where):
+    return (REFRESHED / where).read_text()
+
+
+def test_december_s_refresh_reads_as_its_pull_request_said():
+    """The four packages whose own requirements the refresh of December
+    2026 moved, as the lock wrote them before and after it, kept under
+    ``fixtures/refresh``: the six lines the pull request's table listed."""
+    found = refresh.moved(
+        read("december/before/poetry.lock"), read("december/after/poetry.lock")
+    )
+    assert [name for name, _, _ in found["moved"]] == [
+        "boto3",
+        "narwhals",
+        "opentelemetry-sdk",
+        "opentelemetry-semantic-conventions",
+    ]
+    assert found["requirements"] == [
+        ("boto3", ("botocore: >=1.44.13,<1.45.0 → >=1.44.17,<1.45.0",)),
+        (
+            "narwhals",
+            (
+                "extra dask: dask[dataframe] (>=2024.8) → dask[dataframe] "
+                "(>=2024.8), narwhals-dask (>=0.1.0)",
+            ),
+        ),
+        (
+            "opentelemetry-sdk",
+            (
+                "opentelemetry-api: 1.45.2 → 1.45.3",
+                "opentelemetry-semantic-conventions: 0.66b2 → 0.66b3",
+                "extra file-configuration: opentelemetry-configuration "
+                "(==0.66b2) → opentelemetry-configuration (==0.66b3)",
+            ),
+        ),
+        ("opentelemetry-semantic-conventions", ("opentelemetry-api: 1.45.2 → 1.45.3",)),
+    ]
+    assert refresh.summary(found) == (
+        "4 packages moved, 0 packages added, 0 packages removed. "
+        "4 of them with their own requirements changed."
+    )
+
+
+#: great-expectations as the lock writes it: what it requires of numpy, and
+#: of pandas, each a list of two tables, one for each Python. Moved: the
+#: same block at the next version.
+GREAT_EXPECTATIONS = read("great-expectations/poetry.lock")
+MOVED = GREAT_EXPECTATIONS.replace('version = "1.25.0"', 'version = "1.26.0"')
+NUMPY_S_TABLE = '{version = ">=1.26.0", markers = "python_version == \\"3.12\\""}'
+PANDAS_S = '{version = ">=2.2.3", markers = "python_version >= \\"3.13\\""}'
+
+
+def test_a_requirement_written_as_a_list_of_tables_is_spelled_and_compared():
+    """The lock writes two requirements as a list of tables, both of
+    great-expectations's. Moved with such a list unchanged, the package is
+    not named; with one table of it changed, the line spells each table.
+    The first reading of this account joined the list as if it were one of
+    strings and raised: the resolving job would have gone red, and no
+    refresh would have opened that month."""
+    assert GREAT_EXPECTATIONS.count(NUMPY_S_TABLE) == 1, "as the lock spells it"
+    assert refresh.moved(GREAT_EXPECTATIONS, MOVED)["requirements"] == []
+    raised = MOVED.replace(NUMPY_S_TABLE, NUMPY_S_TABLE.replace(">=1.26.0", ">=1.27.0"))
+    assert raised != MOVED, "the floor was raised"
+    found = refresh.moved(GREAT_EXPECTATIONS, raised)
+    assert found["moved"] == [("great-expectations", {"1.25.0"}, {"1.26.0"})]
+    assert found["requirements"] == [
+        (
+            "great-expectations",
+            (
+                'numpy: (>=1.26.0 ; python_version == "3.12"), (>=2.1.0 ; '
+                'python_version >= "3.13") → (>=1.27.0 ; python_version == "3.12"), '
+                '(>=2.1.0 ; python_version >= "3.13")',
+            ),
+        )
+    ]
+
+
+def test_a_list_is_read_in_no_order():
+    """What an extra brings, the extras a table asks, a requirement's
+    tables: a list has no order to change, and a change of order is no
+    change."""
+    # A requirement's tables: pandas's two, in the other order.
+    first = '{version = ">=1.3.0", markers = "python_version >= \\"3.10\\""}'
+    whole = first + ",\n    " + PANDAS_S
+    assert whole in MOVED, "as the lock writes them"
+    tables_swapped = MOVED.replace(whole, PANDAS_S + ",\n    " + first)
+    assert tables_swapped != MOVED, "the tables were swapped"
+    assert refresh.moved(GREAT_EXPECTATIONS, tables_swapped)["requirements"] == []
+
+    # What an extra brings.
+    an_extra = '[[package]]\nname = "narwhals"\nversion = "VERSION"\n[package.extras]\n'
+    extras_reversed = refresh.moved(
+        an_extra.replace("VERSION", "2.29.0") + 'dask = ["b (>=2)", "a (>=1)"]\n',
+        an_extra.replace("VERSION", "2.30.0") + 'dask = ["a (>=1)", "b (>=2)"]\n',
+    )
+    assert extras_reversed["moved"] == [("narwhals", {"2.29.0"}, {"2.30.0"})]
+    assert extras_reversed["requirements"] == []
+
+    # The extras a table asks.
+    def asked(extras, version):
+        return (
+            (
+                '[[package]]\nname = "p"\nversion = "VERSION"\n[package.dependencies]\n'
+                'x = {version = ">=2", extras = [EXTRAS], optional = true, '
+                "markers = \"python_version >= '3.8'\"}\n"
+            )
+            .replace("VERSION", version)
+            .replace("EXTRAS", extras)
+        )
+
+    found = refresh.moved(asked('"b", "a"', "1.0"), asked('"a", "b"', "1.1"))
+    assert found["moved"] == [("p", {"1.0"}, {"1.1"})]
+    assert found["requirements"] == []
+
+
+def test_a_name_is_read_as_the_indexes_spell_it():
+    """``SQLAlchemy`` and ``sqlalchemy`` name one requirement. Respelled
+    alone, it draws no line; where its range moved too, the line is
+    spelled as the lock spells it after."""
+    spelled = 'SQLAlchemy = ">=2.0"\n'
+    lock = BEFORE.replace(
+        'name = "boto3"\nversion = "1.44.12"\n',
+        'name = "boto3"\nversion = "1.44.12"\n[package.dependencies]\n' + spelled,
+    )
+    respelled = AFTER.replace(
+        'name = "boto3"\nversion = "1.44.13"\n',
+        'name = "boto3"\nversion = "1.44.13"\n[package.dependencies]\nsqlalchemy = ">=2.0"\n',
+    )
+    assert refresh.moved(lock, respelled)["requirements"] == []
+    moved_too = respelled.replace('sqlalchemy = ">=2.0"', 'sqlalchemy = ">=2.1"')
+    assert refresh.moved(lock, moved_too)["requirements"] == [
+        ("boto3", ("sqlalchemy: >=2.0 → >=2.1",))
+    ]
+    gone = AFTER
+    assert refresh.moved(lock, gone)["requirements"] == [
+        ("boto3", ("SQLAlchemy: >=2.0 → —",))
+    ]
+
+
+def test_a_version_and_a_marker_are_compared_as_they_are_spelled():
+    """A line is what the lock spells, not what it means. A range written
+    ``>=2.0`` and then ``>=2.0.0``, and a marker's clauses in another
+    order, each draw a line, truthful as spelled -- a decision, held here,
+    and said in the spec."""
+    was = (
+        '[[package]]\nname = "boto3"\nversion = "1.44.12"\n[package.dependencies]\n'
+        'x = {version = "V1", markers = "M1"}\n'
+    )
+    is_now = was.replace("1.44.12", "1.44.13")
+    the_markers = (
+        "python_version >= '3.12' and sys_platform == 'linux'",
+        "sys_platform == 'linux' and python_version >= '3.12'",
+    )
+    version_respelled = refresh.moved(
+        was.replace("V1", ">=2.0").replace("M1", the_markers[0]),
+        is_now.replace("V1", ">=2.0.0").replace("M1", the_markers[0]),
+    )
+    marker_respelled = refresh.moved(
+        was.replace("V1", ">=2.0").replace("M1", the_markers[0]),
+        is_now.replace("V1", ">=2.0").replace("M1", the_markers[1]),
+    )
+    for found, line in (
+        (
+            version_respelled,
+            f"x: >=2.0 ; {the_markers[0]} → >=2.0.0 ; {the_markers[0]}",
+        ),
+        (marker_respelled, f"x: >=2.0 ; {the_markers[0]} → >=2.0 ; {the_markers[1]}"),
+    ):
+        assert found["requirements"] == [("boto3", (line,))]
+
+
+def test_what_a_table_says_is_compared():
+    """A table's version, its extras, its being optional and its markers:
+    each alone changed is a line."""
+    was = (
+        '[[package]]\nname = "boto3"\nversion = "1.44.12"\n[package.dependencies]\n'
+        'x = {version = ">=1", extras = ["a"], optional = OPT, '
+        "markers = \"python_version >= '3.12'\"}\n"
+    )
+    is_now = was.replace("1.44.12", "1.44.13")
+    assert refresh.moved(was.replace("OPT", "false"), is_now.replace("OPT", "true"))[
+        "requirements"
+    ] == [
+        (
+            "boto3",
+            (
+                "x: >=1 [a] ; python_version >= '3.12' → "
+                ">=1 [a], optional ; python_version >= '3.12'",
+            ),
+        )
+    ]
+    with_two = is_now.replace('extras = ["a"]', 'extras = ["a", "b"]')
+    assert refresh.moved(was.replace("OPT", "true"), with_two.replace("OPT", "true"))[
+        "requirements"
+    ] == [
+        (
+            "boto3",
+            (
+                "x: >=1 [a], optional ; python_version >= '3.12' → "
+                ">=1 [a, b], optional ; python_version >= '3.12'",
+            ),
+        )
+    ]
+
+
+def test_the_pythons_a_moved_package_asks_for_are_in_the_account():
+    """A package that moves may ask for other Pythons: said in the same
+    table of the account, first of its lines, for it is the lane's own."""
+    asks = BEFORE.replace(
+        'name = "boto3"\nversion = "1.44.12"\n',
+        'name = "boto3"\nversion = "1.44.12"\npython-versions = ">=3.9,<3.14"\n',
+    )
+    narrowed = AFTER.replace(
+        'name = "boto3"\nversion = "1.44.13"\n',
+        'name = "boto3"\nversion = "1.44.13"\npython-versions = ">=3.10,<3.14"\n',
+    )
+    assert refresh.moved(asks, narrowed)["requirements"] == [
+        ("boto3", ("python-versions: >=3.9,<3.14 → >=3.10,<3.14",))
+    ]
+    stood = AFTER.replace(
+        'name = "boto3"\nversion = "1.44.13"\n',
+        'name = "boto3"\nversion = "1.44.13"\npython-versions = ">=3.9,<3.14"\n',
+    )
+    assert refresh.moved(asks, stood)["requirements"] == []
+
+    def asking(pythons, version, requires):
+        return (
+            f'[[package]]\nname = "boto3"\nversion = "{version}"\n'
+            f'python-versions = "{pythons}"\n[package.dependencies]\nx = "{requires}"\n'
+            '[[package]]\nname = "filelock"\nversion = "4.3.1"\n'
+        )
+
+    assert refresh.moved(
+        asking(">=3.9,<3.14", "1.44.12", ">=1"),
+        asking(">=3.10,<3.14", "1.44.13", ">=2"),
+    )["requirements"] == [
+        ("boto3", ("python-versions: >=3.9,<3.14 → >=3.10,<3.14", "x: >=1 → >=2"))
+    ]
+
+
+def test_a_package_whose_versions_stood_is_neither_moved_nor_asked():
+    """Its block changed -- what it requires, under the same version --
+    and its versions did not: the table speaks of what moved, and this
+    package did not."""
+    stood = BEFORE.replace(
+        'name = "boto3"\nversion = "1.44.12"\n',
+        'name = "boto3"\nversion = "1.44.12"\n[package.dependencies]\nx = ">=1"\n',
+    )
+    changed = stood.replace('x = ">=1"', 'x = ">=2"')
+    found = refresh.moved(stood, changed)
+    assert found["moved"] == [] and found["requirements"] == []
+    assert (
+        refresh.summary(found)
+        == "0 packages moved, 0 packages added, 0 packages removed."
+    )
+
+
+def test_the_highest_version_is_the_standard_s_highest():
+    """Where the packaging library is installed, a version is ordered as
+    the standard reads it: 2.10.0 over 2.9.0, a release over its
+    pre-release, an epoch over a greater number, a local version over the
+    plain one."""
+    if refresh.Version is None:
+        pytest.skip("the packaging library, which orders a version by the standard")
+    assert refresh.order("2.10.0") > refresh.order("2.9.0")
+    assert refresh.newest({"2.2.0": "release", "2.2.0b1": "pre-release"}) == "release"
+    assert refresh.newest({"1!2.0.58": "epoch", "2.1.9": "greater number"}) == "epoch"
+    assert refresh.newest({"2.1.9+local": "local", "2.1.9": "plain"}) == "local"
+    assert refresh.spelled({"2.10.0", "2.9.0"}) == "2.9.0, 2.10.0"
+
+
+def test_without_the_library_a_version_is_ordered_by_the_numbers_in_it(monkeypatch):
+    """The job that proposes runs the runner's own Python and installs
+    nothing. There the numbers in a version's text order it: 2.10.0 is
+    over 2.9.0, but a pre-release reads as over the release of its
+    number, and an epoch is not read. Said, for it is a fall the account
+    has where it falls."""
+    monkeypatch.setattr(refresh, "Version", None)
+    assert refresh.order("2.10.0") > refresh.order("2.9.0")
+    assert (
+        refresh.newest({"2.2.0": "release", "2.2.0b1": "pre-release"}) == "pre-release"
+    )
+    assert (
+        refresh.newest({"1!2.0.58": "epoch", "2.1.9": "greater number"})
+        == "greater number"
+    )
+    assert refresh.spelled({"2.10.0", "2.9.0"}) == "2.9.0, 2.10.0"
+
+
 # ------------------------------------------------------------- the command `lock`
 
 

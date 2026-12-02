@@ -64,6 +64,13 @@ import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
 
+try:
+    from packaging.version import InvalidVersion, Version
+except (
+    ImportError
+):  # the job that proposes runs the runner's own Python, and installs nothing
+    Version = None
+
 LOCK = Path("poetry.lock")
 
 #: The exit codes, as the workflow's steps read them: there is something to
@@ -108,18 +115,34 @@ def versions(text: str) -> dict:
     return {name: set(found) for name, found in blocks(text).items()}
 
 
+def order(version: str) -> tuple:
+    """Return what to order a version by.
+
+    By the packaging standard where its library is installed -- beside
+    Poetry, in the job that resolves -- and else by the numbers in the
+    version's text: there ``2.10.0`` is over ``2.9.0``, but a pre-release
+    is over the release of its number, and an epoch is not read.
+    """
+    if Version is not None:
+        try:
+            return (0, Version(version))
+        except InvalidVersion:
+            pass
+    return (1, [int(n) for n in re.findall(r"\d+", version)])
+
+
 def newest(found: dict) -> dict:
-    """Return a package's block of its highest version, by the numbers in it."""
-    return found[
-        max(found, key=lambda version: [int(n) for n in re.findall(r"\d+", version)])
-    ]
+    """Return a package's block of its highest version."""
+    return found[max(found, key=order)]
 
 
 def spelled_requirement(requirement) -> str:
     """Return a requirement as the lock spells it, on one line.
 
-    A version; a table's version, with what else the table says; or the
-    list an extra brings. What is not there is ``—``.
+    A version; a table's version, with what else the table says; or a
+    list -- the requirements an extra brings, or a requirement's tables,
+    each for its own Python, each in parentheses, for a table carries
+    semicolons of its own. What is not there is ``—``.
     """
     if requirement is None:
         return "—"
@@ -133,25 +156,73 @@ def spelled_requirement(requirement) -> str:
             said += f" ; {requirement['markers']}"
         return said
     if isinstance(requirement, list):
-        return ", ".join(requirement)
+        return ", ".join(
+            f"({spelled_requirement(one)})" if isinstance(one, dict) else str(one)
+            for one in requirement
+        )
     return str(requirement)
+
+
+def canonical(name: str) -> str:
+    """Return a name as the indexes spell it: its case, and runs of ``-``,
+    ``_`` and ``.``, aside."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def meaning(requirement):
+    """Return what a requirement means, to tell a change from a respelling.
+
+    A name is read as the indexes spell it, and a list -- what an extra
+    brings, a table's extras, a requirement's tables -- in no order. A
+    version and a marker are read as they are spelled, so each respelling
+    of one draws a line, truthful as spelled: two spellings of a marker
+    cannot be told one condition without a reading of markers that this
+    account does not make.
+    """
+    if isinstance(requirement, dict):
+        return (
+            requirement.get("version"),
+            meaning(requirement.get("extras")),
+            bool(requirement.get("optional")),
+            requirement.get("markers"),
+        )
+    if isinstance(requirement, list):
+        return tuple(sorted((meaning(one) for one in requirement), key=repr))
+    return requirement
 
 
 def requirement_changes(before: dict, after: dict) -> tuple:
     """Return how a package's own requirements differ, its highest version
-    to its highest: a line for each one added, changed or gone."""
+    to its highest: a line for each one added, changed or gone -- which
+    Pythons it asks for, what it depends on, and what its extras bring."""
     was, is_now = newest(before), newest(after)
+    pythons = (
+        (
+            (
+                "python-versions: "
+                f"{spelled_requirement(was.get('python-versions'))} → "
+                f"{spelled_requirement(is_now.get('python-versions'))}"
+            ),
+        )
+        if was.get("python-versions") != is_now.get("python-versions")
+        else ()
+    )
     changes = []
     for kind in ("dependencies", "extras"):
         old, new = was.get(kind) or {}, is_now.get(kind) or {}
-        for key in sorted(old.keys() | new.keys()):
-            if old.get(key) != new.get(key):
-                the = "extra " if kind == "extras" else ""
+        the = "extra " if kind == "extras" else ""
+        # Each is spelled as the lock spells it after, where it still does.
+        spelled_as = {canonical(key): key for key in [*old, *new]}
+        for name in sorted(spelled_as):
+            was_key = next((key for key in old if canonical(key) == name), None)
+            is_key = next((key for key in new if canonical(key) == name), None)
+            if meaning(old.get(was_key)) != meaning(new.get(is_key)):
                 changes.append(
-                    f"{the}{key}: {spelled_requirement(old.get(key))} → "
-                    f"{spelled_requirement(new.get(key))}"
+                    f"{the}{spelled_as[name]}: "
+                    f"{spelled_requirement(old.get(was_key))} → "
+                    f"{spelled_requirement(new.get(is_key))}"
                 )
-    return tuple(changes)
+    return pythons + tuple(changes)
 
 
 def moved(before: str, after: str) -> dict:
@@ -161,9 +232,11 @@ def moved(before: str, after: str) -> dict:
     both hold in other versions; ``added`` and ``removed`` are
     ``(name, versions)`` for a package only one of them holds; and
     ``requirements`` is ``(name, what changed)`` for a package that moved
-    and took its own requirements with it -- what it depends on, or what
-    one of its extras brings -- one line for each, for a table of
-    versions alone cannot say it.
+    and took its own requirements with it -- which Pythons it asks for,
+    what it depends on, or what one of its extras brings -- one line for
+    each, for a table of versions alone cannot say it. A package whose
+    versions stood is neither moved nor asked, whatever else its block
+    says.
     """
     old, new = blocks(before), blocks(after)
     between = sorted(
@@ -190,7 +263,8 @@ def counted(number: int, thing: str) -> str:
 
 
 def spelled(versions: set) -> str:
-    return ", ".join(sorted(versions))
+    """Return a package's versions, the lowest first."""
+    return ", ".join(sorted(versions, key=order))
 
 
 def summary(found: dict) -> str:

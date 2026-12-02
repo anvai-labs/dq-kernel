@@ -44,8 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nothing if one has -- so the second chance opens no second pull request. A
   run started by hand does not ask.
   The pull request's table also lists, for each package that moved, what
-  changed in its own requirements -- what it depends on, or what one of its
-  extras brings.
+  changed in its own requirements -- which Pythons it asks for, what it
+  depends on, or what one of its extras brings.
 
 ### Changed
 
