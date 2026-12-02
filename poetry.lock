@@ -3774,5 +3774,5 @@ sqlalchemy = ["sqlalchemy"]
 
 [metadata]
 lock-version = "2.1"
-python-versions = ">=3.12,<3.14"
+python-versions = ">=3.12,<3.13"
 content-hash = "f138a5c1e65902c5bff7e6701075164a33571f4a6f3d57471002ba9cde523541"
