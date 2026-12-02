@@ -662,4 +662,101 @@ Amended 2026-12-01, at night: the month's refresh has a second chance.
   13 h late and one, so far as the day could show, not at all.
 ====
 
+[NOTE]
+====
+Amended 2026-12-02: a green lane says nothing about a lock that quietly
+lowers a package.
+
+* *What happened.* Three of Dependabot's pull requests, #101, #102 and
+  #103, each for one package, were green in every lane, and each was
+  more than its title said. By `git diff --numstat`, #101 changed 15
+  lines of `poetry.lock` for 129 removed, where one package's bump is
+  about five; #102 14 for 128; #103 15 for 129. In each, besides the
+  package named, the lock had lost its `sqlalchemy 2.1.9` entry -- the
+  release Python 3.13 is given, where DQX is not installed and nothing
+  pins below 2.1 -- and its header read Poetry 2.5.1. The lanes were
+  green because they tested what the lock gave them. Read from the
+  runs' own logs: `main` installs `sqlalchemy (2.1.9)` in the lane on
+  3.13 and in the lint job, and each of the three installed `(2.0.58)`
+  in all three.
+* *Why nothing saw it.* `poetry check --lock` compares pyproject's hash
+  alone. Measured on the collapsed lock with Poetry 2.5.2: it exits 0;
+  `poetry lock` rewrites the file and keeps the collapse -- 114
+  packages, the one sqlalchemy; `poetry update --lock sqlalchemy`
+  restores the other, 115. Neither the check nor the everyday command
+  says a word.
+* *The cause is in Dependabot's procedure* (read by an independent
+  reviewer in its source, and reproduced by it). Before updating a
+  package, Dependabot freezes every other dependency at the *first*
+  lock record of that name; and this lock holds `sqlalchemy` twice on
+  purpose -- `pyproject.toml` says so: an installation with every extra
+  resolves a 2.0 release, and one with only the `sqlalchemy` extra a
+  2.1 release. So every pull request Dependabot opens for a Python
+  package here carries the collapse while the lock holds a package in
+  two versions, and after one lands the rest stand on the collapsed
+  lock.
+* *So the lock is held to the branch's.* In the public lane's lint job,
+  on a pull request, `scripts/check_lock.py` reads the two files on
+  both sides -- the branch's from what the checkout fetched, the
+  change's from the tree -- and resolves nothing. What it refuses is
+  said, and fails the job, and `build` with it.
+* *A first reading compared sets of versions,* and refused each of
+  Dependabot's three by name. An independent adversarial review of it
+  found two ways through, both reproduced afterwards on `main`'s own
+  lock with that reading:
+** *A requirer answering too readily.* It excused a package's loss when
+   any package that requires it gained a version, and it read an extra
+   as a requirement. So Dependabot's rewrite passed whenever the same
+   change also bumped `pandas`, `polars`, `great-expectations`,
+   `duckdb-engine`, `packageurl-python` or `databricks-labs-dqx` -- and
+   it had refused #101, #102 and #103 only because `databricks-sdk`,
+   `pyspark` and `diff-cover` happen not to require `sqlalchemy`.
+** *Markers unread.* It read a block's version and not what the block
+   is marked for. With the `sqlalchemy 2.1.9` block kept and its
+   markers moved to a Python nothing runs, Python 3.13 was handed
+   2.0.58 while the set of versions stood: it passed. (Widening the
+   surviving block's markers is half of what Dependabot does; a tool
+   that kept both blocks and shadowed one is a line from it.)
+* *So the reading is of what each Python is locked at.* For each Python
+  the project supports, minor by minor, and each group of the lock, a
+  package is locked at the versions whose block is marked for that
+  Python and that group -- by its markers and by its own
+  `python-versions`. A version may not be lost there, gone with nothing
+  at or above it left; and a package may not be gone from the lock
+  while something still requires it. Either is the change's doing only
+  if the change asked:
+** by the package's own entry in `pyproject.toml` changing -- an entry
+   removed asks for nothing;
+** or, for one version, by a package that requires it -- one that was
+   itself updated -- having changed what it requires of it to something
+   that version does not satisfy, on that Python.
+  A Python the change's range no longer names is compared no more: what
+  only it was given goes with it. An extra never requires: an extra
+  nobody enables installs nothing. A package never answers for itself.
+  And what cannot be read -- a requirement, a marker, a version --
+  excuses nothing: the loss is refused.
+* *Held by* `dq/tests/test_check_lock.py`: the rule on locks written for
+  each way of asking and each way of lowering, Python by Python; an
+  excerpt of the repository's lock and of what Dependabot made of it,
+  kept under `dq/tests/fixtures/dependabot` as the two were written --
+  refused, and refused again with each of the six packages that reach
+  `sqlalchemy` in that lock bumped beside it; the repository's lock as
+  it stands, read against itself; and the step as the workflow holds
+  it, run in a real repository against a real remote. Sixty-two ways
+  the reading and the step could regress -- a marker read for no extra,
+  a block locking a package for a group it is not held for, a requirer
+  answering without being updated, a requirement holding for every
+  Python, what cannot be read excusing a loss, a loss for one Python
+  said as every Python's -- were put back one at a time, fifty of the
+  script and twelve of the workflow, and each fails a test. One way
+  survived them all: a clause that let a changed Python range ask for
+  every package, which in this reading is dead -- a Python the range no
+  longer names is compared no more -- and it was taken out rather than
+  given a test to keep it alive.
+* *Read on the real locks:* the gate refuses the rewrite with `pandas`
+  bumped beside it, and the `2.1.9` block shadowed by its own markers,
+  as it refuses each of Dependabot's three -- `sqlalchemy -- 2.1.9 is
+  gone for Python 3.13, and 2.0.58 left` -- and passes #106 and #108.
+====
+
 Links: ADR-009; ADR-012; SPEC-008; SPEC-003.
