@@ -5,8 +5,21 @@
 """Resolve the lock again, and put what moved to the repository.
 
 Usage:
+    python scripts/refresh_lock.py owed   [--branch NAME]
     python scripts/refresh_lock.py lock    [--attempts N] [--wait SECONDS]
     python scripts/refresh_lock.py propose --run URL [--branch NAME] [--lock PATH]
+
+``owed`` asks whether this month's refresh is still owed, and a scheduled
+run asks before it resolves anything. A month owes one refresh, and has
+had it when a run of the workflow has succeeded on the branch since the
+first of the month by UTC: that run opened a pull request, brought the
+one open up to date, or found that nothing moved. The workflow is
+scheduled twice -- on the first of the month, and on the third, for
+GitHub delays a scheduled run under load and can drop one -- so without
+the question the second run would open a second pull request, or turn
+over one waiting for its approval. Its exit code is 0 when the month is
+still owed, 3 when it is not, and 1 when that could not be told. A run
+started by hand does not ask.
 
 ``lock`` runs ``poetry lock --regenerate`` where pyproject.toml stands, up
 to ``--attempts`` times ``--wait`` seconds apart, and holds the result to
@@ -41,16 +54,19 @@ than the job that made it.
 from __future__ import annotations
 
 import argparse
+import json
 import subprocess
 import sys
 import tempfile
 import time
 import tomllib
+from datetime import datetime, timezone
 from pathlib import Path
 
 LOCK = Path("poetry.lock")
 
-#: The exit codes: the lock moved; it did not; Poetry could not resolve it.
+#: The exit codes, as the workflow's steps read them: there is something to
+#: do; there is not; it could not be done, or told; the command cannot be read.
 RESOLVED, NOTHING, FAILED, USAGE = 0, 3, 1, 2
 
 #: How often to try, and how long to wait between tries.
@@ -63,6 +79,9 @@ AUTHOR = (
     "github-actions[bot]",
     "41898282+github-actions[bot]@users.noreply.github.com",
 )
+
+#: The workflow this script serves, as ``gh run list`` is asked for it.
+WORKFLOW = "lock-refresh.yml"
 
 
 def run(argv, capture=False):
@@ -162,6 +181,79 @@ If this is still open when the next month's run comes, that run updates it.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 """
+
+
+def now_by_utc() -> datetime:
+    """Return the time by UTC: the month is the scheduler's, not the machine's."""
+    return datetime.now(timezone.utc)
+
+
+def owed(runner=run, now=None, branch: str = "main", workflow: str = WORKFLOW) -> int:
+    """Ask whether this month's refresh is still owed; return an exit code.
+
+    A month owes one refresh, and has had it when a run of ``workflow`` has
+    succeeded on ``branch`` since the first of the month by UTC: that run
+    opened a pull request, brought the one open up to date, or found that
+    nothing moved. It is still owed when none has -- the scheduled run was
+    dropped, or failed -- and the run asking is then the month's. What
+    cannot be told is not guessed: an API that refuses, or answers
+    something that is not a list of runs, fails the command.
+    """
+    since = (now or now_by_utc()).replace(day=1).strftime("%Y-%m-%d")
+    asked = runner(
+        [
+            "gh",
+            "run",
+            "list",
+            "--workflow",
+            workflow,
+            "--branch",
+            branch,
+            "--status",
+            "success",
+            "--created",
+            f">={since}",
+            "--limit",
+            "1",
+            "--json",
+            "databaseId,event,createdAt",
+        ],
+        capture=True,
+    )
+    cannot = (
+        f"cannot tell whether a run of {workflow} has succeeded on {branch} "
+        f"since {since}"
+    )
+    if asked.returncode != 0:
+        print(
+            f"{cannot}: gh run list failed (exit {asked.returncode}) "
+            f"{asked.stderr.strip()}",
+            file=sys.stderr,
+        )
+        return FAILED
+    try:
+        runs = json.loads(asked.stdout)
+    except ValueError:
+        runs = None
+    if not isinstance(runs, list) or not all(isinstance(run, dict) for run in runs):
+        print(
+            f"{cannot}: gh run list answered what is not a list of runs",
+            file=sys.stderr,
+        )
+        return FAILED
+    if runs:
+        first = runs[0]
+        print(
+            f"A run of {workflow} has succeeded on {branch} since {since}: "
+            f"run {first.get('databaseId')}, a {first.get('event')} created at "
+            f"{first.get('createdAt')}. This month's refresh is not owed again."
+        )
+        return NOTHING
+    print(
+        f"No run of {workflow} has succeeded on {branch} since {since}: "
+        "this month's refresh is still owed."
+    )
+    return RESOLVED
 
 
 def resolve(runner=run, sleep=time.sleep, attempts=ATTEMPTS, wait=WAIT) -> int:
@@ -325,6 +417,10 @@ def main(argv=None, runner=run, sleep=time.sleep) -> int:
         description="Resolve the lock again, and put what moved to the repository.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
+    asking = commands.add_parser(
+        "owed", help="ask whether this month's refresh is still owed"
+    )
+    asking.add_argument("--branch", default="main", help="the branch the run is on")
     locking = commands.add_parser("lock", help="resolve the lock again")
     locking.add_argument("--attempts", type=int, default=ATTEMPTS)
     locking.add_argument("--wait", type=int, default=WAIT)
@@ -342,6 +438,8 @@ def main(argv=None, runner=run, sleep=time.sleep) -> int:
             f"problem: no {LOCK} here; run from the root of a checkout", file=sys.stderr
         )
         return USAGE
+    if args.command == "owed":
+        return owed(runner, branch=args.branch)
     if args.command == "lock":
         return resolve(runner, sleep, args.attempts, args.wait)
     return propose(runner, args.run, args.branch, args.lock)

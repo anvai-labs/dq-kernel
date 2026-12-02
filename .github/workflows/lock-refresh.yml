@@ -6,6 +6,14 @@ name: Lock refresh
 # release fits its constraint; this asks for the rest of the lock, a
 # transitive dependency whose constraint never moved.
 #
+# Scheduled twice, on the first of the month and on the third: GitHub delays
+# a scheduled run under load, and can drop one -- the first of December 2026
+# never came. A scheduled run asks first whether a run of this workflow has
+# succeeded on this branch since the first of the month; if one has, there is
+# nothing to do. So the second chance opens no second pull request and turns
+# over none that is waiting, and what a person owes a month is still one
+# approval and one merge. A run started by hand does not ask.
+#
 # Two jobs, because resolving a lock runs other people's code. Poetry builds
 # the metadata of a package that has no wheel, and so runs whatever that
 # package's build file says -- and this resolves the newest releases,
@@ -23,6 +31,7 @@ name: Lock refresh
 on:
   schedule:
     - cron: "47 6 1 * *" # the first of each month, 06:47 UTC
+    - cron: "47 6 3 * *" # the third: a second chance, should the first not have run
   workflow_dispatch:
 
 # Nothing by default: each job asks for what it alone needs.
@@ -34,8 +43,45 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  owed:
+    name: Is the month's refresh still owed?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read # the script that asks
+      actions: read # this workflow's runs, and nothing else
+    outputs:
+      owed: ${{ steps.ask.outputs.owed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Ask whether this month's refresh has run already
+        id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STARTED: ${{ github.event_name }}
+        # The script's exit codes: 0, the month is still owed; 3, a run of this
+        # workflow has succeeded on this branch since the first of the month,
+        # which is not a failure; anything else is.
+        run: |
+          if [ "$STARTED" = workflow_dispatch ]; then
+            # Started by hand: whoever started it means it.
+            echo "owed=yes" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          code=0
+          python3 scripts/refresh_lock.py owed --branch "$GITHUB_REF_NAME" || code=$?
+          case "$code" in
+            0) echo "owed=yes" >> "$GITHUB_OUTPUT" ;;
+            3) echo "This month's refresh has run already: nothing to do." >> "$GITHUB_STEP_SUMMARY" ;;
+            *) exit "$code" ;;
+          esac
+
   resolve:
     name: Resolve the lock again
+    needs: owed
+    if: needs.owed.outputs.owed == 'yes'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
