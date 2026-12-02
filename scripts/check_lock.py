@@ -202,7 +202,8 @@ def _holds(marker: str, python: str) -> bool:
 
     A marker naming a machine is read on Linux, macOS and Windows, on
     four spellings of the machine, for CPython and for PyPy, and not as
-    the one running this alone reads it.
+    the one running this alone reads it. Its own release and version it
+    lends to the reading: no lane installs a block gated on another's.
     """
     try:
         read = Marker(marker)
@@ -393,12 +394,10 @@ def asked_by_pyproject(before: dict, after: dict, name: str) -> bool:
 def entries_of(block: dict) -> dict:
     """Return what a block requires, by package.
 
-    ``{package: {(range, the block's groups, the block's markers, the
-    entry's marker), ...}}``. A requirement stated as a list of tables
-    is read as each of them.
+    ``{package: {(range, the block's markers, the entry's marker), ...}}``.
+    A requirement stated as a list of tables is read as each of them.
     Only a hard one is kept: not ``optional``, which an extra lets in.
     """
-    held = tuple(sorted(held_for(block)))
     scope = tuple(sorted(terms(block).items()))
     asked: dict = {}
     for name, entry in (block.get("dependencies") or {}).items():
@@ -408,7 +407,6 @@ def entries_of(block: dict) -> dict:
             asked.setdefault(canonical(name), set()).add(
                 (
                     str(one.get("version", "*")) if isinstance(one, dict) else str(one),
-                    held,
                     scope,
                     one.get("markers") if isinstance(one, dict) else None,
                 )
@@ -419,10 +417,10 @@ def entries_of(block: dict) -> dict:
 def requirements(blocks_of: dict) -> dict:
     """Return, for each locked package, what the others require of it.
 
-    ``{package: {requirer: {(range, block's groups, block's markers,
-    entry's marker), ...}}}``.
-    An extra never requires -- an extra nobody enables installs nothing
-    -- and a package never requires itself.
+    ``{package: {requirer: {(range, block's markers, entry's marker), ...}}}``.
+    An extra never requires -- an extra of the project's names a package
+    pyproject names, and a package's own extra is metadata that installs
+    nothing -- and a package never requires itself.
     """
     found: dict = {}
     for requirer, its in blocks_of.items():
@@ -435,49 +433,55 @@ def requirements(blocks_of: dict) -> dict:
     return found
 
 
-def holds_entry(entry: tuple, python: str, group: str | None = None) -> bool:
-    """Return whether a requirement holds for a Python -- and, where a
-    group is given, for that group: by the groups of the block that states
-    it, by that block's marker, and by the entry's own."""
-    _, held, scope, marker = entry
-    if group is not None and group not in held and "*" not in held:
-        return False
+def holds_entry(entry: tuple, python: str) -> bool:
+    """Return whether a requirement holds for a Python: by its own marker,
+    and by the markers of the block that states it, on any group the block
+    is held for.
+
+    Not by the block's groups: Poetry resolves a package's blocks once,
+    for every group the package is held for, so a requirement stated in a
+    block held for the dev group alone bounds what the main group reads.
+    """
+    _, scope, marker = entry
     if not holds(marker, python):
         return False
-    said = [
-        held_marker
-        for named, held_marker in scope
-        if held_marker and (group is None or named in (group, "*"))
-    ]
-    return not said or any(holds(held_marker, python) for held_marker in said)
+    said = [held for _, held in scope if held]
+    return not said or any(holds(held, python) for held in said)
 
 
-def needed_there(
-    requirements_of: dict, name: str, python: str, group: str | None = None
-) -> bool:
-    """Return whether anything requires a package for a Python and, where
-    a group is given, for that group."""
+def needed_there(requirements_of: dict, name: str, python: str) -> bool:
+    """Return whether anything requires a package on a Python."""
     return any(
-        holds_entry(entry, python, group)
+        holds_entry(entry, python)
         for entries in requirements_of.get(name, {}).values()
         for entry in entries
     )
 
 
-def withdrawn_there(
-    before: dict, after: dict, name: str, python: str, group: str
-) -> set:
-    """Return the packages that required ``name`` for a Python and a group
-    in the base lock, and do not in the change's."""
+def withdrawn_there(before: dict, after: dict, name: str, python: str) -> set:
+    """Return the packages that required ``name`` on a Python in the base
+    lock, and do not in the change's."""
     return {
         requirer
         for requirer, entries in before.get(name, {}).items()
-        if any(holds_entry(entry, python, group) for entry in entries)
+        if any(holds_entry(entry, python) for entry in entries)
         and not any(
-            holds_entry(entry, python, group)
+            holds_entry(entry, python)
             for entry in after.get(name, {}).get(requirer, set())
         )
     }
+
+
+def lives(entry, pythons: list) -> bool:
+    """Return whether an entry of pyproject.toml names a package for any of
+    ``pythons``: one whose marker holds for none of them is dead."""
+    if isinstance(entry, dict):
+        marker = entry.get("markers")
+        return not marker or any(holds(marker, python) for python in pythons)
+    if isinstance(entry, list):
+        return any(lives(one, pythons) for one in entry)
+    marker = str(entry).split(";", 1)[1].strip() if ";" in str(entry) else None
+    return not marker or any(holds(marker, python) for python in pythons)
 
 
 def pep440(spec: str) -> str:
@@ -533,10 +537,9 @@ def forced_by(
     name: str,
     version: str,
     python: str,
-    group: str,
 ):
     """Return the package that requires ``name`` and accounts for a version's
-    loss for a Python and a group, with what it now requires; ``None`` when
+    loss on a Python, with what it now requires; ``None`` when
     none does.
 
     Only a requirer that was itself updated -- one of ``updated``, whose
@@ -548,9 +551,9 @@ def forced_by(
     for requirer, entries in sorted(after.get(name, {}).items()):
         if requirer not in updated:
             continue
-        if not entries or entries == before.get(name, {}).get(requirer, set()):
+        if entries == before.get(name, {}).get(requirer, set()):
             continue
-        applicable = [entry for entry in entries if holds_entry(entry, python, group)]
+        applicable = [entry for entry in entries if holds_entry(entry, python)]
         if applicable and not any(admits(entry, version) for entry in applicable):
             return requirer, sorted({entry[0] for entry in applicable})
     return None
@@ -610,15 +613,6 @@ def lowered(before: tuple, after: tuple, accounted: list | None = None) -> list:
         != {block["version"] for block in new_blocks.get(package, [])}
     }
     the_pythons = pythons(new_pyproject, new_lock)
-    named_by_an_extra = {
-        canonical(match.group(0))
-        for its in new_blocks.values()
-        for block in its
-        for extra in (block.get("extras") or {}).values()
-        for requirement in extra
-        for match in [NAMED.match(str(requirement).strip())]
-        if match
-    }
     found, lost = [], {}
     said_by: set = set()
     for name in sorted(old_blocks):
@@ -626,38 +620,35 @@ def lowered(before: tuple, after: tuple, accounted: list | None = None) -> list:
         # longer names is compared no more, and what only it was given
         # goes with it.
         asked = asked_by_pyproject(old_constraints, new_constraints, name)
-        named = any(key[1] == name for key in new_constraints)
+        named = any(
+            key[1] == name and lives(entry, the_pythons)
+            for key, entry in new_constraints.items()
+        )
         if name not in new_blocks:
             # Gone from the lock: said while anything still requires it --
-            # a package in the lock, pyproject.toml, or an extra, which
-            # every lane installs.
+            # a package in the lock, or pyproject.toml for a Python of the
+            # range. A package's own extras are no requirement: the lanes
+            # install the project's extras, and pyproject names those.
             still = []
             if new_requirements.get(name):
                 still.append(f"still required by {spelled(new_requirements[name])}")
             if named:
                 still.append("still named by pyproject.toml")
-            if name in named_by_an_extra:
-                still.append("still brought by an extra")
             if not asked and still:
                 found.append((name, f"gone, while {', '.join(still)}"))
             continue
         for python in the_pythons:
+            # A version may go from a Python where the change withdrew what
+            # required it there -- something did, and nothing does --
+            # where pyproject does not name the package. What nothing ever
+            # required there is no such case.
+            withdrew = withdrawn_there(old_requirements, new_requirements, name, python)
+            unneeded = (
+                not named
+                and bool(withdrew)
+                and not needed_there(new_requirements, name, python)
+            )
             for group in groups(old_blocks[name], new_blocks[name]):
-                # A version may go from a group on a Python where the change
-                # withdrew what required it there -- something did, and
-                # nothing does -- where pyproject does not name the package
-                # and no extra still brings it. What nothing ever required
-                # there is no such case: a package an extra lets in is
-                # installed with that extra, and is not excused.
-                withdrew = withdrawn_there(
-                    old_requirements, new_requirements, name, python, group
-                )
-                unneeded = (
-                    not named
-                    and name not in named_by_an_extra
-                    and bool(withdrew)
-                    and not needed_there(new_requirements, name, python, group)
-                )
                 is_now = locked(new_blocks[name], python, group)
                 for older in locked(old_blocks[name], python, group):
                     if any(at_least(newer, older) for newer in is_now):
@@ -683,7 +674,6 @@ def lowered(before: tuple, after: tuple, accounted: list | None = None) -> list:
                         name,
                         older,
                         python,
-                        group,
                     )
                     if by is not None:
                         if (

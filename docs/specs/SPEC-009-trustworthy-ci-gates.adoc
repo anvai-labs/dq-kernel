@@ -815,31 +815,37 @@ lowers a package.
   as no lock Poetry wrote; the repository's lock as it
   stands, read against itself and collapsed package by package; and
   the step as the workflow holds it, run in a real repository against a
-  real remote. Ninety-two ways the reading and the step could regress
-  -- the change's own statement of its Pythons read before pyproject's;
-  a lock for fewer Pythons reading; a minor named by its first patch
-  alone; a marker naming a machine, or an implementation, read for the
-  runner's alone; a block's groups forgotten, and a block of every group
-  read as main's alone; a requirement scoped by its block forgotten,
-  and by its block's groups, and a block's marker for another group
-  scoping it; a list of tables read by its first; the standard's `~=`
-  taken for Poetry's `~`; a requirement that did not change accounting
-  for a loss; one that still holds read as withdrawn; a package an extra
-  brings excused, or gone unremarked while pyproject still names it; a
-  loss anywhere said as everywhere's -- were put back one at a time,
-  eighty of the script and twelve of the workflow, and each fails a
-  test. Two things building it found, each
-  now a test: the excuse written for a withdrawn requirement was
-  written too wide, and would have excused the lowering of any package
-  an extra brings -- which every lane installs; and a block held for
+  real remote. Ninety ways the reading and the step could regress -- the
+  change's own statement of its Pythons read before pyproject's; a lock
+  for fewer Pythons reading; a minor named by its first patch alone; a
+  marker naming a machine, or an implementation, read for the runner's
+  alone; a block's groups forgotten, and a block of every group read as
+  main's alone; a requirement scoped by its block forgotten, by its own
+  marker unread, and one that holds for every Python; a list of tables
+  read by its first; the standard's `~=` taken for Poetry's `~`; a
+  requirement that did not change accounting for a loss, one that still
+  holds read as withdrawn, and the withdrawn named wrongly; an entry
+  pyproject marks for no Python of the range read as alive; a package
+  pyproject names read as unnamed, or gone unremarked while it is named;
+  a loss anywhere said as everywhere's, and where Python and group are
+  paired, the group unsaid -- were put back one at a time, seventy-eight
+  of the script and twelve of the workflow, and each fails a test. Three
+  things building it found, each now a test: the excuse written for a
+  withdrawn requirement was first written too wide; a block held for
   every group contributed no group to the comparison, so a change could
-  narrow a package to fewer groups unremarked.
+  narrow a package to fewer groups unremarked; and the accounted lines
+  were kept one per version and Python, so a loss excused for one reason
+  and then another told only the first.
 * *Read on the real locks:* the gate refuses the lock that says it is
   for fewer Pythons than pyproject asks for while carrying Dependabot's
   collapse; the rewrite with `pandas` bumped beside it; the `2.1.9`
   block shadowed by its own markers; and each of Dependabot's three --
-  `sqlalchemy -- 2.1.9 is gone for Python 3.13, and 2.0.58 left` -- and
-  passes #106 and #108.
+  `sqlalchemy -- 2.1.9 is gone for Python 3.13, and 2.0.58 left`. It
+  passes #106 and #108, and the two shapes the fourth review found the
+  reading before this one refusing, both built on `main`'s lock: a
+  dev-only package updated and capping `sqlalchemy` below 2.1, and a
+  package nothing hard requires leaving the lock while another's extra
+  names it.
 ====
 
 Links: ADR-009; ADR-012; SPEC-008; SPEC-003.

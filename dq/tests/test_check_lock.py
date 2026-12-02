@@ -630,26 +630,6 @@ def test_a_requirer_bumped_beside_the_collapse_answers_for_nothing(tmp_path):
     assert lowered(tmp_path, base=base, head=head) == [THE_FINDING]
 
 
-def test_an_extra_never_answers_but_keeps_a_package_in_the_lock(tmp_path):
-    """An extra never answers for a package's loss -- a requirer bumped
-    beside the collapse excuses nothing, be its reach through an extra or
-    not -- and a package it brings may not leave the lock, which every
-    lane installs with every extra."""
-    by_an_extra = (
-        ("a", "1.0", None, {"sql": ["orphan (>=2)"]}),
-        ("orphan", "1.0"),
-    )
-    assert lowered(tmp_path, base=by_an_extra, head=by_an_extra[:1]) == [
-        ("orphan", "gone, while still brought by an extra")
-    ]
-    head = a_bump(
-        DEPENDABOT_S + (("pandas", "1.0", None, {"sql": ["sqlalchemy (>=2)"]}),),
-        "pandas",
-        "1.1",
-    )
-    assert lowered(tmp_path, base=AS_WRITTEN + head[-1:], head=head) == [THE_FINDING]
-
-
 def test_a_dependency_an_extra_gates_is_no_requirement(tmp_path):
     """``optional = true`` is a dependency an extra lets in: not a hard one."""
     gated = {"orphan": {"version": ">=1.0", "optional": True}}
@@ -715,7 +695,7 @@ def test_a_package_does_not_answer_for_itself(tmp_path):
     )
     assert check.requirements(
         check.blocks(check.read(a_side(tmp_path, "one", (itself,)))[1])
-    ) == {"greenlet": {"sqlalchemy": {(">=1", ("main",), (), None)}}}
+    ) == {"greenlet": {"sqlalchemy": {(">=1", (), None)}}}
 
 
 def test_a_requirer_only_on_one_side_is_read(tmp_path):
@@ -1098,6 +1078,201 @@ def test_the_standard_s_compatible_release_is_read_by_the_standard(tmp_path):
     ], "~=2.0 admits 2.1.9: nothing forces the loss"
 
 
+def test_a_requirement_holds_for_a_python_whatever_group_its_block_is_held_for(
+    tmp_path,
+):
+    """Poetry resolves a package's blocks once, for every group the package
+    is held for: a cap stated in a package held for the dev group alone
+    bounds what the main group reads. So the requirer accounts for the
+    main group's loss too -- the lock could not have been written otherwise."""
+    duck_1 = ("duck", "1.0", {"sqlalchemy": ">=1.0"}, None, None, None, ["dev"])
+    duck_2 = ("duck", "2.0", {"sqlalchemy": ">=1.0,<2.1"}, None, None, None, ["dev"])
+    high = ("sqlalchemy", "2.1.9", None, None, None, None, ["main", "dev"])
+    low = ("sqlalchemy", "2.0.58", None, None, None, None, ["main", "dev"])
+    base = (duck_1, THE_BASE[2], high)
+    head = (duck_2, THE_BASE[2], low)
+    accounted = []
+    found = check.lowered(
+        check.read(a_side(tmp_path, "base", base)),
+        check.read(a_side(tmp_path, "head", head)),
+        accounted,
+    )
+    assert found == [], "the same requirer cannot account for dev and refuse for main"
+    assert sorted(accounted) == [
+        "sqlalchemy 2.1.9 on Python 3.12: not admitted by duck, which requires >=1.0,<2.1",
+        "sqlalchemy 2.1.9 on Python 3.13: not admitted by duck, which requires >=1.0,<2.1",
+    ]
+
+
+def test_a_block_marked_for_one_group_on_one_python_and_for_another_on_another(
+    tmp_path,
+):
+    """A requirer's block marked for the main group on 3.13 and for dev on
+    3.12, requiring below what was locked: its requirement holds for each
+    Python, on every group the package is held for."""
+    marks = {"main": 'python_version == "3.13"', "dev": 'python_version == "3.12"'}
+    r2 = ("r", "2.0", {"x": "<2"}, None, marks)
+    r1 = ("r", "1.0", {"x": ">=2"}, None, marks)
+    x2 = ("x", "2.0", None, None, None, None, ["main", "dev"])
+    x1 = ("x", "1.0", None, None, None, None, ["main", "dev"])
+    base = (r1,) + THE_BASE[1:2] + (x2,)
+    head = (r2,) + THE_BASE[1:2] + (x1,)
+    accounted = []
+    assert (
+        check.lowered(
+            check.read(a_side(tmp_path, "base", base)),
+            check.read(a_side(tmp_path, "head", head)),
+            accounted,
+        )
+        == []
+    )
+    assert sorted(accounted) == [
+        "x 2.0 on Python 3.12: not admitted by r, which requires <2",
+        "x 2.0 on Python 3.13: not admitted by r, which requires <2",
+    ]
+
+
+def test_a_package_only_another_package_s_extra_names_may_leave_the_lock(tmp_path):
+    """The lanes install the project's extras, and pyproject names their
+    members. A package's own extras are metadata that installs nothing --
+    nine packages sqlalchemy's own extras name are not in the lock. So a
+    package that nothing hard requires may leave though such an extra
+    names it; and such an extra excuses no loss and answers for none."""
+    by_an_extra = (("a", "1.0", None, {"sql": ["orphan (>=2)"]}), ("orphan", "1.0"))
+    assert lowered(tmp_path, base=by_an_extra, head=by_an_extra[:1]) == []
+    head = a_bump(
+        DEPENDABOT_S + (("pandas", "1.0", None, {"sql": ["sqlalchemy (>=2)"]}),),
+        "pandas",
+        "1.1",
+    )
+    assert lowered(tmp_path, base=AS_WRITTEN + head[-1:], head=head) == [THE_FINDING]
+
+
+def test_a_package_pyproject_names_under_a_dead_marker_may_leave_the_lock(tmp_path):
+    """The entry stands; only the range narrows. One marked for a Python
+    the range no longer names is dead, and the package leaves as Poetry
+    writes it; one marked for a Python still named is alive, and the
+    package may not leave."""
+    wide = 'python = ">=3.12,<3.14"'
+    narrow = 'python = ">=3.13,<3.14"'
+
+    def marked(python):
+        return PYPROJECT.replace(
+            'b = ">=1"\n',
+            f'b = {{version = ">=1", markers = \'python_version == "{python}"\'}}\n',
+        )
+
+    def head_lock(pyproject):
+        directory = a_side(
+            tmp_path, f"head-{pyproject}", without(THE_BASE, "b", "1.0"), pyproject
+        )
+        (directory / "poetry.lock").write_text(
+            a_lock(*without(THE_BASE, "b", "1.0")).replace(wide, narrow)
+        )
+        return directory
+
+    dead = marked("3.12").replace(wide, narrow)
+    assert (
+        check.lowered(
+            check.read(a_side(tmp_path, "base-dead", THE_BASE, marked("3.12"))),
+            check.read(head_lock(dead)),
+        )
+        == []
+    ), "marked for 3.12 alone, in a range that names 3.13 alone"
+    alive = marked("3.13").replace(wide, narrow)
+    assert check.lowered(
+        check.read(a_side(tmp_path, "base-alive", THE_BASE, marked("3.13"))),
+        check.read(head_lock(alive)),
+    ) == [("b", "gone, while still named by pyproject.toml")]
+
+
+def test_a_withdrawal_in_one_group_is_no_withdrawal_while_another_requirer_stands(
+    tmp_path,
+):
+    """The main group's requirer drops the package and the dev group's
+    stands: on each Python something still requires it, and the main
+    group's loss is refused."""
+    main_only = ("main-only", "1.0", {"p": ">=1"}, None, None, None, ["main"])
+    dev_only = ("dev-only", "1.0", {"p": ">=1"}, None, None, None, ["dev"])
+    base = (main_only, dev_only, ("p", "1.0", None, None, None, None, ["main", "dev"]))
+    head = (
+        ("main-only", "2.0", None, None, None, None, ["main"]),
+        dev_only,
+        ("p", "1.0", None, None, None, None, ["dev"]),
+    )
+    assert lowered(tmp_path, base=base, head=head) == [
+        ("p", "1.0 is gone in the main group, and nothing left")
+    ]
+
+
+def test_the_withdrawal_names_only_the_requirer_that_withdrew(tmp_path):
+    """On 3.13 one requirer withdrew the package; another, locked for 3.12
+    alone, never required it there and is not named."""
+    base = (
+        ("r1", "1.0", {"p": ">=1"}, None, None, None, ["main"]),
+        ("r12", "1.0", {"p": ">=1"}, None, {"main": 'python_version == "3.12"'}),
+        ("p", "1.0", None, None, None, None, ["main"]),
+    )
+    head = (
+        ("r12", "1.0", {"p": ">=1"}, None, {"main": 'python_version == "3.12"'}),
+        ("p", "1.0", None, None, {"main": 'python_version == "3.12"'}, None, ["main"]),
+    )
+    head = (("r1", "2.0"),) + head
+    accounted = []
+    assert (
+        check.lowered(
+            check.read(a_side(tmp_path, "base", base)),
+            check.read(a_side(tmp_path, "head", head)),
+            accounted,
+        )
+        == []
+    )
+    assert accounted == [
+        "p 1.0 on Python 3.13: nothing requires it there; what did -- r1 -- "
+        "requires it there no more"
+    ]
+
+
+def test_a_requirement_spelled_as_text_with_a_dead_marker_is_dead():
+    """A Poetry table, a list of them, a text with its marker after `;`:
+    each is read for whether it names the package for a Python."""
+    assert check.lives("p>=1", ["3.13"])
+    assert check.lives("p>=1; python_version == '3.13'", ["3.13"])
+    assert not check.lives("p>=1; python_version == '3.12'", ["3.13"])
+    assert not check.lives(["p>=1; python_version == '3.12'"], ["3.13"])
+    assert check.lives(["p>=1; python_version == '3.12'"], ["3.12", "3.13"])
+    assert not check.lives(
+        {"version": ">=1", "markers": 'python_version == "3.12"'}, ["3.13"]
+    )
+
+
+def test_where_a_version_is_lost_is_said_as_it_is():
+    """The message of a loss: nothing for everywhere; the Pythons, or the
+    groups, that share one; and where Python and group are paired
+    differently -- a shape Poetry does not write, but one the reading is
+    given -- each pair."""
+    x = {"name": "x", "version": "1.0", "groups": ["main", "dev"]}
+    pythons = ["3.12", "3.13"]
+    everywhere = {(p, g) for p in pythons for g in ("main", "dev")}
+    assert check.where_lost(everywhere, pythons, [x]) == ""
+    assert (
+        check.where_lost({("3.13", "main"), ("3.13", "dev")}, pythons, [x])
+        == " for Python 3.13"
+    )
+    assert (
+        check.where_lost({("3.12", "dev"), ("3.13", "dev")}, pythons, [x])
+        == " in the dev group"
+    )
+    assert (
+        check.where_lost({("3.12", "dev")}, pythons, [x])
+        == " for Python 3.12 in the dev group"
+    )
+    assert (
+        check.where_lost({("3.12", "main"), ("3.13", "dev")}, pythons, [x])
+        == " for Python 3.12 in the main group and for Python 3.13 in the dev group"
+    )
+
+
 def test_a_version_nothing_requires_there_is_accounted_like_a_forced_one(tmp_path):
     """The withdrawn-requirement excuse was silent where the other names
     its requirer. It says now whose requirement stopped holding."""
@@ -1120,90 +1295,14 @@ def test_a_version_nothing_requires_there_is_accounted_like_a_forced_one(tmp_pat
     ]
 
 
-def test_the_withdrawal_is_read_per_group_as_the_reading_is(tmp_path):
-    """Required in both groups before; the main group's requirer drops it
-    and the dev group's stands. The main group's loss goes, its withdrawal
-    named; had the main group's requirer stood too, the loss is refused."""
-    main_only = ("main-only", "1.0", {"p": ">=1"}, None, None, None, ["main"])
-    dev_only = ("dev-only", "1.0", {"p": ">=1"}, None, None, None, ["dev"])
-    base = (main_only, dev_only, ("p", "1.0", None, None, None, None, ["main", "dev"]))
-    head = (
-        ("main-only", "2.0", None, None, None, None, ["main"]),
-        dev_only,
-        ("p", "1.0", None, None, None, None, ["dev"]),
-    )
-    accounted = []
-    before = check.read(a_side(tmp_path, "base", base))
-    assert (
-        check.lowered(before, check.read(a_side(tmp_path, "head", head)), accounted)
-        == []
-    )
-    assert accounted == [
-        "p 1.0 on Python 3.12: nothing requires it there; what did -- main-only "
-        "-- requires it there no more",
-        "p 1.0 on Python 3.13: nothing requires it there; what did -- main-only "
-        "-- requires it there no more",
-    ]
-    stood = (main_only,) + head[1:]
-    assert check.lowered(before, check.read(a_side(tmp_path, "stood", stood))) == [
-        ("p", "1.0 is gone in the main group, and nothing left")
-    ]
-
-
-def test_a_withdrawal_in_one_group_does_not_answer_for_another(tmp_path):
-    """A requirer marked for the main group on 3.13 and for dev on 3.12,
-    updated to require below what was locked: on 3.12 only its dev block
-    stands, and it accounts for nothing in the main group there."""
-    for_main = (
-        "r",
-        "2.0",
-        {"x": "<2"},
-        None,
-        {"main": 'python_version == "3.13"'},
-    )
-    for_dev = ("r", "2.0", {"x": "<2"}, None, {"dev": 'python_version == "3.12"'})
-    base = (("x", "2.0"),) + THE_BASE[1:]
-    head = (for_main, for_dev, ("x", "1.0")) + THE_BASE[1:]
-    assert lowered(tmp_path, base=base, head=head) == [
-        ("x", "2.0 is gone for Python 3.12, and 1.0 left")
-    ], "x is held for the main group alone: on 3.12 the dev block's requirement does not reach it"
-
-
-def test_a_block_s_marker_for_another_group_scopes_no_requirement(tmp_path):
-    """One block, marked for the main group on 3.13 and for dev on 3.12,
-    updated to require below what was locked. Its requirement reaches the
-    dev group on 3.12 and the main group on 3.13 -- there it accounts for
-    the loss. In the main group on 3.12, and in dev on 3.13, it reaches
-    nothing: there nothing accounts for the loss, and it is refused."""
-    marks = {"main": 'python_version == "3.13"', "dev": 'python_version == "3.12"'}
-    x2 = ("x", "2.0", None, None, None, None, ["main", "dev"])
-    x1 = ("x", "1.0", None, None, None, None, ["main", "dev"])
-    base = (("r", "1.0", {"x": ">=2"}, None, marks),) + THE_BASE[1:2] + (x2,)
-    head = (("r", "2.0", {"x": "<2"}, None, marks),) + THE_BASE[1:2] + (x1,)
-    accounted = []
-    before = check.read(a_side(tmp_path, "base", base))
-    assert check.lowered(
-        before, check.read(a_side(tmp_path, "head", head)), accounted
-    ) == [
-        (
-            "x",
-            "2.0 is gone for Python 3.12 in the main group and for Python 3.13 "
-            "in the dev group, and 1.0 left",
-        ),
-    ]
-    assert sorted(accounted) == [
-        "x 2.0 on Python 3.12: not admitted by r, which requires <2",
-        "x 2.0 on Python 3.13: not admitted by r, which requires <2",
-    ]
-
-
 def test_a_requirement_that_still_holds_there_is_no_withdrawal(tmp_path):
     """Read straight: what required a package there and still does is not
     withdrawn, whoever else let go."""
-    old = {"p": {"r1": {(">=1", ("*",), (), None)}, "r2": {(">=1", ("*",), (), None)}}}
-    new = {"p": {"r2": {(">=1", ("*",), (), None)}}}
-    assert check.withdrawn_there(old, new, "p", "3.12", "main") == {"r1"}
-    assert check.withdrawn_there(new, new, "p", "3.12", "main") == set()
+    an_entry = (">=1", (("*", None),), None)
+    old = {"p": {"r1": {an_entry}, "r2": {an_entry}}}
+    new = {"p": {"r2": {an_entry}}}
+    assert check.withdrawn_there(old, new, "p", "3.12") == {"r1"}
+    assert check.withdrawn_there(new, new, "p", "3.12") == set()
 
 
 def test_what_another_package_still_requires_there_is_not_withdrawn(tmp_path):
@@ -1218,20 +1317,6 @@ def test_what_another_package_still_requires_there_is_not_withdrawn(tmp_path):
     assert lowered(tmp_path, base=base, head=head) == [
         ("p", "1.0 is gone for Python 3.13, and nothing left")
     ]
-
-
-def test_a_package_an_extra_still_names_is_not_excused(tmp_path):
-    """The one way a package an extra brings could leave a lock unremarked:
-    its only hard requirer drops it while an extra still brings it. Every
-    lane installs every extra: the loss is refused, gone or lowered."""
-    by_an_extra = ("a", "1.0", None, {"with-x": ["x (>=1)"]})
-    base = (("r", "1.0", {"x": ">=1"}), by_an_extra, ("x", "1.0"))
-    assert lowered(tmp_path, base=base, head=(("r", "2.0"), by_an_extra)) == [
-        ("x", "gone, while still brought by an extra")
-    ]
-    assert lowered(
-        tmp_path, base=base, head=(("r", "2.0"), by_an_extra, ("x", "0.9.0"))
-    ) == [("x", "1.0 is gone, and 0.9.0 left")]
 
 
 @pytest.mark.parametrize(
