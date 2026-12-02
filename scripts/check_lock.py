@@ -64,6 +64,7 @@ from pathlib import Path
 
 try:
     from packaging.markers import Marker, default_environment
+    from packaging.requirements import InvalidRequirement, Requirement
     from packaging.specifiers import InvalidSpecifier, SpecifierSet
     from packaging.version import InvalidVersion, Version
 except ImportError:  # it is beside pytest and black; a test stands in for its absence
@@ -472,15 +473,42 @@ def withdrawn_there(before: dict, after: dict, name: str, python: str) -> set:
     }
 
 
+def as_table(line: str) -> dict:
+    """Return a line of the standard's tables as a table: its marker, or none.
+
+    ``[project]`` spells a requirement as the packaging standard does, and
+    the standard's own reader says where its marker starts. The line's
+    first semicolon is not it: a URL may hold one -- ``p @ https://host/p;q=1``
+    is a requirement with no marker, and read at its first semicolon it
+    had the marker ``q=1``, which raised. A line the standard cannot read
+    is ``Unreadable``: Poetry refuses that pyproject.toml too.
+    """
+    try:
+        marker = Requirement(str(line)).marker
+    except InvalidRequirement as refused:
+        raise Unreadable(
+            f"pyproject.toml spells a requirement the standard cannot read: "
+            f"{str(line)!r}: {refused}"
+        ) from refused
+    return {"markers": str(marker)} if marker else {}
+
+
 def lives(entry, pythons: list) -> bool:
     """Return whether an entry of pyproject.toml names a package for any of
-    ``pythons``: one whose marker holds for none of them is dead."""
+    ``pythons``: one whose marker holds for none of them is dead.
+
+    An entry is Poetry's table; a line of the standard's tables, or a list
+    of them, each read by the standard's reader (``as_table``); or a text
+    of Poetry's own, whose marker follows its first semicolon -- a range
+    of Poetry's holds none, and a URL there is a table's.
+    """
     if isinstance(entry, dict):
         marker = entry.get("markers")
-        return not marker or any(holds(marker, python) for python in pythons)
-    if isinstance(entry, list):
-        return any(lives(one, pythons) for one in entry)
-    marker = str(entry).split(";", 1)[1].strip() if ";" in str(entry) else None
+    elif isinstance(entry, list):
+        return any(lives(as_table(one), pythons) for one in entry)
+    else:
+        text = str(entry)
+        marker = text.split(";", 1)[1].strip() if ";" in text else None
     return not marker or any(holds(marker, python) for python in pythons)
 
 
