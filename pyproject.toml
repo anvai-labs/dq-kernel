@@ -86,6 +86,7 @@ pandera = ["pandera"]
 
 # Minimal development dependencies (only for CI)
 [tool.poetry.group.dev.dependencies]
+alembic = ">=1.13,<2"
 pytest = "^9.0.3"
 pytest-cov = ">=6,<8"           # Branch coverage gate
 black = "26.10.1"                  # Formatting (lint runs on 3.13)
