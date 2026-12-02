@@ -195,6 +195,7 @@ def test_what_differs_between_two_locks():
         ],
         "added": [("new", {"0.1.0", "0.2.0"})],
         "removed": [("gone", {"1.0"})],
+        "requirements": [],
     }
     assert not any(refresh.moved(BEFORE, BEFORE).values())
 
@@ -224,6 +225,182 @@ def test_one_line_a_table_and_a_title():
     assert refresh.title(refresh.moved(BEFORE, AFTER)) == (
         "chore(deps): the lock, resolved again -- 1 package moved"
     )
+
+
+# ------------------------------------------- what a moved package requires of its own
+
+#: Two locks for packages that take their own requirements with them:
+#: boto3 raises the floor of what it requires and gains a requirement;
+#: narwhals's `dask` extra brings one more package.
+TAKING_BEFORE = """\
+[[package]]
+name = "boto3"
+version = "1.44.12"
+[package.dependencies]
+botocore = ">=1.44.12,<1.45.0"
+jmespath = ">=0.7.1,<2.0.0"
+
+[[package]]
+name = "narwhals"
+version = "2.29.0"
+[package.extras]
+dask = ["dask[dataframe] (>=2024.8)"]
+"""
+TAKING_AFTER = """\
+[[package]]
+name = "boto3"
+version = "1.44.13"
+[package.dependencies]
+botocore = {version = ">=1.44.13,<1.45.0", markers = "python_version >= '3.8'"}
+s3transfer = ">=0.13"
+
+[[package]]
+name = "narwhals"
+version = "2.30.0"
+[package.extras]
+dask = ["dask[dataframe] (>=2024.8)", "narwhals-dask (>=0.1.0)"]
+"""
+
+#: How that reads, line by line: what was required before, and after.
+TAKEN = [
+    (
+        "boto3",
+        (
+            "botocore: >=1.44.12,<1.45.0 → >=1.44.13,<1.45.0 ; python_version >= '3.8'",
+            "jmespath: >=0.7.1,<2.0.0 → —",
+            "s3transfer: — → >=0.13",
+        ),
+    ),
+    (
+        "narwhals",
+        (
+            "extra dask: dask[dataframe] (>=2024.8) → dask[dataframe] (>=2024.8), "
+            "narwhals-dask (>=0.1.0)",
+        ),
+    ),
+]
+
+#: The same two packages, each locked a second time at a higher version
+#: whose own requirements did not change.
+TWICE_BEFORE = TAKING_BEFORE + (
+    '\n[[package]]\nname = "boto3"\nversion = "1.45.0"\n'
+    '[package.dependencies]\nbotocore = ">=1.45.0,<1.46.0"\n'
+    '\n[[package]]\nname = "narwhals"\nversion = "3.0.0"\n'
+)
+TWICE_AFTER = TAKING_AFTER + (
+    '\n[[package]]\nname = "boto3"\nversion = "1.45.1"\n'
+    '[package.dependencies]\nbotocore = ">=1.45.0,<1.46.0"\n'
+    '\n[[package]]\nname = "narwhals"\nversion = "3.0.1"\n'
+)
+
+
+def test_a_moved_package_s_own_requirements_are_named_line_by_line():
+    """December 2026's refresh moved ten packages, and with four of them
+    six lines of what they require: the table of versions alone could
+    not say so, and the description said nothing else was changed."""
+    found = refresh.moved(TAKING_BEFORE, TAKING_AFTER)
+    assert found["requirements"] == TAKEN
+    assert found["moved"] == [
+        ("boto3", {"1.44.12"}, {"1.44.13"}),
+        ("narwhals", {"2.29.0"}, {"2.30.0"}),
+    ]
+
+
+def test_a_requirement_is_spelled_with_all_its_table_says():
+    """A version; a table's version with its extras, its being optional and
+    its markers; the list an extra brings; and what is not there."""
+    table = {
+        "version": ">=2",
+        "extras": ["a", "b"],
+        "optional": True,
+        "markers": "python_version >= '3.12'",
+    }
+    assert (
+        refresh.spelled_requirement(table)
+        == ">=2 [a, b], optional ; python_version >= '3.12'"
+    )
+    assert refresh.spelled_requirement("==1.45.2") == "==1.45.2"
+    assert refresh.spelled_requirement(["dask[dataframe] (>=2024.8)"]) == (
+        "dask[dataframe] (>=2024.8)"
+    )
+    assert refresh.spelled_requirement(None) == "—"
+
+
+def test_a_package_whose_requirements_stood_is_not_named():
+    found = refresh.moved(BEFORE, AFTER)
+    assert found["requirements"] == []
+    assert refresh.summary(found) == (
+        "1 package moved, 0 packages added, 0 packages removed."
+    )
+    assert "requirements" not in refresh.table(found)
+
+
+def test_an_added_package_s_requirements_are_not_named():
+    """Only what moved is spoken of: a package the lock did not hold has
+    no before to be compared with."""
+    after = TAKING_AFTER + (
+        '\n[[package]]\nname = "new"\nversion = "0.1.0"\n'
+        '[package.dependencies]\nx = ">=1"\n'
+    )
+    found = refresh.moved(TAKING_BEFORE, after)
+    assert [name for name, _ in found["requirements"]] == ["boto3", "narwhals"]
+    assert found["added"] == [("new", {"0.1.0"})]
+
+
+def test_the_highest_version_s_requirements_are_the_ones_compared():
+    """A package locked twice: its lower version changed what it requires,
+    its highest did not -- and the table speaks of the highest, which is
+    what an installation taking that version gets. The same two packages,
+    locked once each, are both named above."""
+    found = refresh.moved(TWICE_BEFORE, TWICE_AFTER)
+    assert found["requirements"] == []
+    assert found["moved"] == [
+        ("boto3", {"1.44.12", "1.45.0"}, {"1.44.13", "1.45.1"}),
+        ("narwhals", {"2.29.0", "3.0.0"}, {"2.30.0", "3.0.1"}),
+    ]
+
+
+def test_the_summary_and_the_table_say_it():
+    found = refresh.moved(TAKING_BEFORE, TAKING_AFTER)
+    assert refresh.summary(found) == (
+        "2 packages moved, 0 packages added, 0 packages removed. "
+        "2 of them with their own requirements changed."
+    )
+    assert refresh.table(found).splitlines()[-5:] == [
+        "",
+        "| package | its own requirements, before → after |",
+        "| --- | --- |",
+        "| boto3 | botocore: >=1.44.12,<1.45.0 → >=1.44.13,<1.45.0 ; "
+        "python_version >= '3.8'; jmespath: >=0.7.1,<2.0.0 → —; s3transfer: — → >=0.13 |",
+        "| narwhals | extra dask: dask[dataframe] (>=2024.8) → dask[dataframe] "
+        "(>=2024.8), narwhals-dask (>=0.1.0) |",
+    ]
+
+
+def test_the_description_says_it_and_no_longer_says_nothing_else_changed():
+    said = refresh.body(refresh.moved(TAKING_BEFORE, TAKING_AFTER), RUN, "main", "abc")
+    assert "No other file is changed." in said
+    assert "Nothing else is changed here" not in said
+    assert (
+        "A package's own requirements move with it: the second table says "
+        "how, for 2 of those that moved."
+    ) in said
+    quiet = refresh.body(refresh.moved(BEFORE, AFTER), RUN, "main", "abc")
+    assert "own requirements" not in quiet
+    assert "No other file is changed." in quiet
+
+
+def test_a_resolved_lock_s_table_carries_its_requirements(
+    tmp_path, monkeypatch, capsys
+):
+    a_checkout(tmp_path, monkeypatch, lock=TAKING_BEFORE)
+    state = wired(monkeypatch, lock=TAKING_AFTER)
+
+    assert resolve(state) == refresh.RESOLVED
+
+    said = capsys.readouterr().out
+    assert "2 of them with their own requirements changed." in said
+    assert "| narwhals | extra dask: dask[dataframe] (>=2024.8)" in said
 
 
 # ------------------------------------------------------------- the command `lock`

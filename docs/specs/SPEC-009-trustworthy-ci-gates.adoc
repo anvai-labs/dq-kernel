@@ -491,6 +491,18 @@ own requirements moved with it.
   else is changed. A package the lock did not hold is not asked: it has
   no before. A package held twice is read at its highest version, which
   is what an installation taking that version gets.
+* *Held by* `dq/tests/test_lock_refresh.py`: the lines themselves, for a
+  floor raised, a requirement gone, one added and an extra's list grown;
+  a table-valued requirement spelled with all its table says; a package
+  whose requirements stood, not named; one added, not named; one held
+  twice, read at its highest version; the summary, the table's second
+  part and the description, which no longer says that nothing else is
+  changed; and a resolved lock's own output. Twenty-one ways the account
+  could regress were put back one at a time, and each fails a test.
+* *Read on December's refresh* (`cc6451b` -> `8605def`): "10 packages
+  moved, 0 packages added, 0 packages removed. 4 of them with their own
+  requirements changed", and under it the six lines, by their four
+  packages.
 ====
 
 [NOTE]
