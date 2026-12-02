@@ -23,7 +23,7 @@ as the code evolves.
   message family → cause → remediation.
 * `docs/quickstart.adoc`: five-minute path — install, define rules, run,
   read evidence; error-catalog links on every failure mode.
-* Compatibility matrix: Python 3.12/3.13, Spark 3.5.9, PyDeequ 1.7,
+* Compatibility matrix: Python 3.12/3.13, Spark 3.5.10, PyDeequ 1.7,
   Deequ 2.0.21, drivers (injected, never bundled).
 * Enforcing contract test `dq/tests/test_error_catalog.py`:
 ** walks `dq/**/*.py` (excluding `tests`, `notebooks`) with `ast` and
@@ -55,5 +55,26 @@ as the code evolves.
   `dq_engine` and portable modules
 * [x] G2 — evidence: `docs/error-catalog.adoc` states the current total
   and names every module the contract test finds
+
+[NOTE]
+====
+Amended 2026-12-02: Spark 3.5.10.
+
+The pin is exact, and it moved with the patch release; seven statements
+of the matrix moved with it -- in `README.md`, `docs/index.adoc`,
+`docs/quickstart.adoc` (twice), `docs/databricks-authentication.adoc`,
+the compatibility matrix above, and the plan's decision line
+(`docs/modernization-plan.adoc`) -- for `dq-kernel[spark]` hands out
+what the pin names. What verifies the row is what verified it before:
+both lanes install PySpark 3.5.10 with PyDeequ 1.7.0 and the Deequ
+`2.0.21-spark-3.5` JAR, on Java 17, and run the whole suite. Read from
+CI run 46811641533, the run of the change that moved the pin: 3800
+passed, 12 skipped, 5 xfailed on Python 3.12, and 3779, 21, 5 on 3.13.
+Nothing in the kernel keys on the patch version: the session is built
+for Spark `3.5`, and `dq.cli` only reports the version it finds.
+
+The records that say a thing was measured on Spark 3.5.9 stay as they
+are. They are what was measured, and when.
+====
 
 Links: TD-PROD-5; ADR-007; SPEC-008.

@@ -408,7 +408,7 @@ persistence still happens before boundary
 validation and is not promotion-grade admission evidence; U6 moves persistence behind the
 validated result contract.
 
-Upgrade decision: keep Spark 3.5.9, move the wrapper and JVM artifact together, and test with
+Upgrade decision: keep Spark 3.5.10, move the wrapper and JVM artifact together, and test with
 Java 17. Spark 4.1 is now mapped upstream but needs a separate framework parity lane. DQDL,
 row-level quarantine, metric history/anomaly checks, and approximation support are independent
 capabilities; upstream availability does not imply framework support. Row-level quarantine and

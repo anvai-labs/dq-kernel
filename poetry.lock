@@ -891,15 +891,15 @@ pii = ["numpy (>=1.20,<2.0)", "presidio-analyzer (>=2.2.359,<2.3.0)", "spacy (>=
 
 [[package]]
 name = "databricks-sdk"
-version = "0.170.0"
+version = "0.171.0"
 description = "Databricks SDK for Python (Beta)"
 optional = true
 python-versions = ">=3.10"
 groups = ["main"]
 markers = "python_version == \"3.13\" and extra == \"databricks\" or python_version == \"3.12\" and (extra == \"dqx\" or extra == \"databricks\")"
 files = [
-    {file = "databricks_sdk-0.170.0-py3-none-any.whl", hash = "sha256:e64dbeb663cd46b6e3bf396e59e910393a3447ebf14d8cfdaa19bf7de5bf06d5"},
-    {file = "databricks_sdk-0.170.0.tar.gz", hash = "sha256:256ff31fc6ad12dbdd11cfef474c81e9cfcbe018cce35ea460f2cbe9bc6fe0dd"},
+    {file = "databricks_sdk-0.171.0-py3-none-any.whl", hash = "sha256:0efed3de4340a9e84c1d7899ab99bca43bb548bffb29236cef85ed99b09040be"},
+    {file = "databricks_sdk-0.171.0.tar.gz", hash = "sha256:8ce4bb80cf1c97c4d05d884e5d335b1e63d208c94f328ac292551db6f8850202"},
 ]
 
 [package.dependencies]
@@ -972,14 +972,14 @@ pyspark = ">=3.5.3,<3.6.0"
 
 [[package]]
 name = "diff-cover"
-version = "11.0.4"
+version = "11.0.5"
 description = "Run coverage and linting reports on diffs"
 optional = false
 python-versions = ">=3.11"
 groups = ["dev"]
 files = [
-    {file = "diff_cover-11.0.4-py3-none-any.whl", hash = "sha256:41555d73bc237dc35e42927feb70729dc2fb0a6d2ece8c14cfb10d5f4a48b551"},
-    {file = "diff_cover-11.0.4.tar.gz", hash = "sha256:595b03ab755c49bce82c0dd9572e3d3466dd25e32bf19856e8d101991a536921"},
+    {file = "diff_cover-11.0.5-py3-none-any.whl", hash = "sha256:8249318eac961dffd034c6ec055b0cd975c4f2f4157430790816a696f19c4cd0"},
+    {file = "diff_cover-11.0.5.tar.gz", hash = "sha256:96713fb087a714c33c9a94ae8821cab3954b45b630e64fb39cca916c73b6da99"},
 ]
 
 [package.dependencies]
@@ -2833,14 +2833,14 @@ diagrams = ["jinja2", "railroad-diagrams"]
 
 [[package]]
 name = "pyspark"
-version = "3.5.9"
+version = "3.5.10"
 description = "Apache Spark Python API"
 optional = true
 python-versions = ">=3.8"
 groups = ["main"]
 markers = "extra == \"spark\" or extra == \"delta\""
 files = [
-    {file = "pyspark-3.5.9.tar.gz", hash = "sha256:ea27adc39ddac9413b8951e45aa748cbed6c785971b81386efc41938f6243d93"},
+    {file = "pyspark-3.5.10.tar.gz", hash = "sha256:a1c89c22bd4ed5954441aa4bfc83227ba6a483a4b216785ee90d02e2a2b57017"},
 ]
 
 [package.dependencies]
@@ -3889,4 +3889,4 @@ sqlalchemy = ["sqlalchemy"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.14"
-content-hash = "b39fa20a2c7980f753b60c5d4c3a71647e6a0f98b1ef840669f1312473e2414c"
+content-hash = "f138a5c1e65902c5bff7e6701075164a33571f4a6f3d57471002ba9cde523541"

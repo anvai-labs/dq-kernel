@@ -10,7 +10,7 @@ This document describes behavior implemented on the current default branch. Docu
 
 == Supported runtime
 
-The tested source matrix is Python 3.12 and 3.13 with PySpark 3.5.9, PyDeequ 1.7.0,
+The tested source matrix is Python 3.12 and 3.13 with PySpark 3.5.10, PyDeequ 1.7.0,
 and the Deequ `2.0.21-spark-3.5` JAR. PyDeequ 1.7.0 can map Spark 4.1, but this repository
 does not claim Spark 4 or Databricks Runtime 18 compatibility until a separate parity lane
 verifies the framework's complete adapter behavior.

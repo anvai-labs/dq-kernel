@@ -25,7 +25,7 @@ Official references:
 
 Databricks Runtime 18 LTS uses Apache Spark 4.1, JDK 21, and Python 3.12.
 PyDeequ 1.7.0 maps both Spark 3.5 and Spark 4.1 artifacts. This project still verifies
-PySpark 3.5.9 with Deequ 2.0.21 and Java 17 only, and therefore does not claim Runtime 18
+PySpark 3.5.10 with Deequ 2.0.21 and Java 17 only, and therefore does not claim Runtime 18
 compatibility. A Spark 4.1/JDK 21 lane must prove adapter and semantic parity before that
 runtime becomes supported; an upstream coordinate alone is not sufficient.
 
