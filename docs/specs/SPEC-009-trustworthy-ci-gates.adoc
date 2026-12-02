@@ -662,4 +662,50 @@ Amended 2026-12-01, at night: the month's refresh has a second chance.
   13 h late and one, so far as the day could show, not at all.
 ====
 
+[NOTE]
+====
+Amended 2026-12-02: a green lane says nothing about a lock that quietly
+lowers a package.
+
+* *What happened.* Three of Dependabot's pull requests, #101, #102 and
+  #103, each for one package, were green in every lane, and each was
+  more than its title said. By `git diff --numstat`, #101 changed 15
+  lines of `poetry.lock` for 129 removed, where one package's bump is
+  about five; #102 14 for 128; #103 15 for 129. In each, besides the
+  package named, the lock had lost its `sqlalchemy 2.1.9` entry -- the
+  release Python 3.13 is given, where DQX is not installed and nothing
+  pins below 2.1 -- and its header read Poetry 2.5.1. The lanes were
+  green because they tested what the lock gave them. Read from the
+  runs' own logs: `main` installs `sqlalchemy (2.1.9)` in the lane on
+  3.13 and in the lint job, and each of the three installed `(2.0.58)`
+  in all three.
+* *Why nothing saw it.* `poetry check --lock` compares pyproject's hash
+  alone. Measured on the collapsed lock with Poetry 2.5.2: it exits 0;
+  `poetry lock` rewrites the file and keeps the collapse -- 114
+  packages, the one sqlalchemy; `poetry update --lock sqlalchemy`
+  restores the other, 115. Neither the check nor the everyday command
+  says a word.
+* *The cause is in Dependabot's procedure* (read by an independent
+  reviewer in its source, and reproduced by it). Before updating a
+  package, Dependabot freezes every other dependency at the *first*
+  lock record of that name; and this lock holds `sqlalchemy` twice on
+  purpose -- `pyproject.toml` says so: an installation with every extra
+  resolves a 2.0 release, and one with only the `sqlalchemy` extra a
+  2.1 release. So every pull request Dependabot opens for a Python
+  package here carries the collapse while the lock holds a package in
+  two versions, and after one lands the rest stand on the collapsed
+  lock.
+* *So the lock is held to the branch's.* In the public lane's lint job,
+  on a pull request, `scripts/check_lock.py` reads the two files on
+  both sides -- the branch's from what the checkout fetched, the
+  change's from the tree -- and resolves nothing. A package's locked
+  versions may not go down, and none may go missing, unless the change
+  asked for it. It asks in one of three ways: the package's own entry
+  in `pyproject.toml` changed; nothing requires the package any more;
+  or a package that requires it was updated -- gained a version it did
+  not have, where one that only lost a version was lowered itself and
+  answers for nothing. Anything else is said, and fails the job, and
+  `build` with it.
+====
+
 Links: ADR-009; ADR-012; SPEC-008; SPEC-003.
