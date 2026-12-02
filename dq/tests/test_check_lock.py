@@ -1260,6 +1260,81 @@ def test_a_line_of_the_standard_that_the_standard_cannot_read_is_unreadable(tmp_
         )
 
 
+#: The branch's lock with ``w``, which Poetry's own tables alone name.
+WITH_W = THE_BASE + (("w", "2.0"),)
+
+
+def poetry_naming_w(tables) -> str:
+    """Return pyproject with ``w`` named, in Poetry's own table, by a list
+    of its tables -- a requirement spelled several ways, each for its
+    Python."""
+    return PYPROJECT.replace(
+        'sqlalchemy = { version = ">=2.0,<2.2", optional = true }\n',
+        'sqlalchemy = { version = ">=2.0,<2.2", optional = true }\n'
+        "w = [\n"
+        + "".join(
+            f'    {{version = ">=1", markers = {said(marker)}}},\n' for marker in tables
+        )
+        + "]\n",
+    )
+
+
+def test_a_list_of_poetry_s_own_tables_is_read_as_its_tables(tmp_path):
+    """Poetry's own tables spell a requirement several ways, each for its
+    Python, as a list of tables. Each is read as a table of Poetry's --
+    the sixth review found them handed to the standard's reader as lines,
+    which made a lock that had not changed exit 2. One naming a Python of
+    the range keeps the package in the lock; one naming none lets it
+    leave."""
+    pyproject = poetry_naming_w(
+        ['python_version == "3.14"', 'python_version == "3.12"']
+    )
+    assert (
+        lowered(
+            tmp_path,
+            base=WITH_W,
+            head=WITH_W,
+            pyproject=pyproject,
+            head_pyproject=pyproject,
+        )
+        == []
+    )
+    assert lowered(
+        tmp_path,
+        base=WITH_W,
+        head=THE_BASE,
+        pyproject=pyproject,
+        head_pyproject=pyproject,
+    ) == [("w", "gone, while still named by pyproject.toml")]
+    for_none = poetry_naming_w(['python_version == "3.14"'])
+    assert (
+        lowered(
+            tmp_path,
+            base=WITH_W,
+            head=THE_BASE,
+            pyproject=for_none,
+            head_pyproject=for_none,
+        )
+        == []
+    )
+
+
+def test_every_line_of_a_list_is_read_before_any_is_judged():
+    """A line that cannot be read is said so, wherever it stands in the
+    list: before a line that lives, after one, and after one that is
+    dead. And a line that lives names the package, whatever a dead one
+    beside it says."""
+    live = 'c>=1 ; python_version >= "3.12"'
+    dead = 'c>=1 ; python_version < "3.12"'
+    pythons = ["3.12", "3.13"]
+    for entry in ([live, "c>=1;"], ["c>=1;", live], [dead, "c>=1;"]):
+        with pytest.raises(check.Unreadable, match="the standard cannot read: 'c>=1;'"):
+            check.lives(entry, pythons)
+    assert check.lives([dead, live], pythons)
+    assert check.lives([live, dead], pythons)
+    assert not check.lives([dead, 'c>=1 ; python_version == "3.14"'], pythons)
+
+
 def test_a_withdrawal_in_one_group_is_no_withdrawal_while_another_requirer_stands(
     tmp_path,
 ):

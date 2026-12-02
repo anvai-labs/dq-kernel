@@ -480,8 +480,10 @@ def as_table(line: str) -> dict:
     the standard's own reader says where its marker starts. The line's
     first semicolon is not it: a URL may hold one -- ``p @ https://host/p;q=1``
     is a requirement with no marker, and read at its first semicolon it
-    had the marker ``q=1``, which raised. A line the standard cannot read
-    is ``Unreadable``: Poetry refuses that pyproject.toml too.
+    had the marker ``q=1``, which raised. A line the reader cannot read is
+    ``Unreadable``; and it is the stricter of the two readers: Poetry
+    reads ``p >= 1.0.*``, and the standard's refuses it under packaging
+    26.4. Loud, and spelled ``>=1.0`` it is the same line.
     """
     try:
         marker = Requirement(str(line)).marker
@@ -497,15 +499,19 @@ def lives(entry, pythons: list) -> bool:
     """Return whether an entry of pyproject.toml names a package for any of
     ``pythons``: one whose marker holds for none of them is dead.
 
-    An entry is Poetry's table; a line of the standard's tables, or a list
-    of them, each read by the standard's reader (``as_table``); or a text
-    of Poetry's own, whose marker follows its first semicolon -- a range
-    of Poetry's holds none, and a URL there is a table's.
+    An entry is Poetry's table; a text of Poetry's own, whose marker
+    follows its first semicolon -- a range of Poetry's holds none, and a
+    URL there is a table's; or a list. A list is Poetry's tables, each
+    for its own Python, or the lines the standard's tables spell, each
+    read by the standard's reader (``as_table``). Every one of a list is
+    read before any is judged: one that cannot be read is said, whatever
+    the others say.
     """
+    if isinstance(entry, list):
+        tables = [one if isinstance(one, dict) else as_table(one) for one in entry]
+        return any(lives(table, pythons) for table in tables)
     if isinstance(entry, dict):
         marker = entry.get("markers")
-    elif isinstance(entry, list):
-        return any(lives(as_table(one), pythons) for one in entry)
     else:
         text = str(entry)
         marker = text.split(";", 1)[1].strip() if ";" in text else None
