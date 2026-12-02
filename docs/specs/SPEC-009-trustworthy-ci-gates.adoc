@@ -761,27 +761,37 @@ lowers a package.
   requirement -- for it takes the lock's word for it, and the monthly
   resolve is what shows a requirement that lies.
 * *Held by* `dq/tests/test_check_lock.py`: the rule on locks written for
-  each way of asking and each way of lowering, Python by Python; an
-  excerpt of the repository's lock and of what Dependabot made of it,
-  kept under `dq/tests/fixtures/dependabot` as the two were written --
-  refused, and refused again with each of the six packages that reach
-  `sqlalchemy` in that lock bumped beside it; the repository's lock as
-  it stands, read against itself; and the step as the workflow holds
-  it, run in a real repository against a real remote. Sixty-two ways
-  the reading and the step could regress -- a marker read for no extra,
-  a block locking a package for a group it is not held for, a requirer
-  answering without being updated, a requirement holding for every
-  Python, what cannot be read excusing a loss, a loss for one Python
-  said as every Python's -- were put back one at a time, fifty of the
-  script and twelve of the workflow, and each fails a test. One way
-  survived them all: a clause that let a changed Python range ask for
-  every package, which in this reading is dead -- a Python the range no
-  longer names is compared no more -- and it was taken out rather than
-  given a test to keep it alive.
-* *Read on the real locks:* the gate refuses the rewrite with `pandas`
-  bumped beside it, and the `2.1.9` block shadowed by its own markers,
-  as it refuses each of Dependabot's three -- `sqlalchemy -- 2.1.9 is
-  gone for Python 3.13, and 2.0.58 left` -- and passes #106 and #108.
+  each way of asking and each way of lowering, Python by Python, and
+  for each form Poetry writes a requirement or a marker in; an excerpt
+  of the repository's lock and of what Dependabot made of it, kept
+  under `dq/tests/fixtures/dependabot` as the two were written, and
+  refused again with each of the six packages that reach `sqlalchemy`
+  in that lock bumped beside it; a lock written for the test that
+  narrows its own statement of its Pythons around that change, refused
+  as no lock Poetry wrote; the repository's lock as it
+  stands, read against itself and collapsed package by package; and
+  the step as the workflow holds it, run in a real repository against a
+  real remote. Seventy-eight ways the reading and the step could
+  regress -- the change's own statement of its Pythons read before
+  pyproject's; a lock for fewer Pythons reading; a minor named by its
+  first patch alone; a marker naming a machine read for the runner's
+  alone; a block's groups forgotten, and a block of every group read as
+  main's alone; a requirement scoped by its block forgotten; a list of
+  tables read by its first; a requirement that did not change
+  accounting for a loss; a package an extra brings excused -- were put
+  back one at a time, sixty-six of the script and twelve of the
+  workflow, and each fails a test. Two things building it found, each
+  now a test: the excuse written for a withdrawn requirement was
+  written too wide, and would have excused the lowering of any package
+  an extra brings -- which every lane installs; and a block held for
+  every group contributed no group to the comparison, so a change could
+  narrow a package to fewer groups unremarked.
+* *Read on the real locks:* the gate refuses the lock that says it is
+  for fewer Pythons than pyproject asks for while carrying Dependabot's
+  collapse; the rewrite with `pandas` bumped beside it; the `2.1.9`
+  block shadowed by its own markers; and each of Dependabot's three --
+  `sqlalchemy -- 2.1.9 is gone for Python 3.13, and 2.0.58 left` -- and
+  passes #106 and #108.
 ====
 
 Links: ADR-009; ADR-012; SPEC-008; SPEC-003.

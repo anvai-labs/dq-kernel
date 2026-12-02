@@ -97,8 +97,11 @@ DEPENDABOT_S = AS_WRITTEN[:3] + (
     ),
 )
 
-#: What the gate says of it, on either form.
+#: What the gate says of it: of the whole change, and of the block deleted
+#: alone -- which leaves Python 3.13 with nothing, the survivor being still
+#: marked for 3.12.
 THE_FINDING = ("sqlalchemy", "2.1.9 is gone for Python 3.13, and 2.0.58 left")
+BARE_DELETION = ("sqlalchemy", "2.1.9 is gone for Python 3.13, and nothing left")
 
 
 def load():
@@ -117,6 +120,20 @@ def said(text) -> str:
     A marker is made of quotes; a basic string keeps them as they are.
     """
     return json.dumps(str(text))
+
+
+def table_of(entry) -> str:
+    """Return a requirement's table as TOML writes an inline table."""
+    return (
+        said(entry)
+        if isinstance(entry, str)
+        else "{"
+        + ", ".join(
+            f"{said(k)} = {said(v) if not isinstance(v, bool) else str(v).lower()}"
+            for k, v in entry.items()
+        )
+        + "}"
+    )
 
 
 def a_lock(*packages):
@@ -140,17 +157,28 @@ def a_lock(*packages):
                 + "}"
             )
             block += f"markers = {held}\n"
-            # A block marked per group lists those groups, as a lock of version 2.1 does.
-            held = (
-                listed
-                if listed is not None
-                else list(markers) if isinstance(markers, dict) else None
+        # The groups a block lists, as a lock of version 2.1 does: given; else
+        # those its markers name; else, for a block unmarked, Poetry's `main`.
+        # A block marked once, in a lock of version 2.0, lists none.
+        held = (
+            listed
+            if listed is not None
+            else (
+                list(markers)
+                if isinstance(markers, dict)
+                else None if isinstance(markers, str) else ["main"]
             )
-            if held is not None:
-                block += "groups = [" + ", ".join(said(group) for group in held) + "]\n"
+        )
+        if held is not None:
+            block += "groups = [" + ", ".join(said(group) for group in held) + "]\n"
         if dependencies:
             block += "[package.dependencies]\n"
             for key, value in dependencies.items():
+                if isinstance(value, list):
+                    # A requirement stated as a list of tables, each for its own Python.
+                    entry = "[" + ", ".join(table_of(one) for one in value) + "]"
+                    block += f"{said(key)} = {entry}\n"
+                    continue
                 if isinstance(value, str):
                     entry = said(value)
                 else:
@@ -259,13 +287,13 @@ def test_a_package_pyproject_asked_about_may_go_while_still_required(tmp_path):
 def test_findings_of_both_kinds_come_in_order(tmp_path):
     """A loss and a package gone while required: said together, by name."""
     base = (
-        ("aaa", "1.0", {"zzz": ">=1"}),
-        ("aaa", "2.0", {"zzz": ">=1"}),
+        ("a", "1.0", {"zzz": ">=1"}),
+        ("a", "2.0", {"zzz": ">=1"}),
         ("zzz", "1.0"),
     )
     assert lowered(tmp_path, base=base, head=(base[0],)) == [
-        ("aaa", "2.0 is gone, and 1.0 left"),
-        ("zzz", "gone, while still required by aaa"),
+        ("a", "2.0 is gone, and 1.0 left"),
+        ("zzz", "gone, while still required by a"),
     ]
 
 
@@ -314,11 +342,11 @@ def test_what_each_python_is_locked_at_is_what_is_compared(tmp_path):
     assert check.locked(its, "3.12", "main") == {"2.0.58"}
     assert check.locked(its, "3.13", "main") == {"2.1.9"}
     assert check.pythons(*base) == ["3.12", "3.13"]
-    assert lowered(tmp_path, base=AS_WRITTEN) == []
+    assert lowered(tmp_path, base=AS_WRITTEN, head=AS_WRITTEN) == []
 
 
 def test_dependabot_s_deletion_is_refused_for_the_python_that_lost(tmp_path):
-    assert lowered(tmp_path, base=AS_WRITTEN, head=AS_WRITTEN[:4]) == [THE_FINDING]
+    assert lowered(tmp_path, base=AS_WRITTEN, head=AS_WRITTEN[:4]) == [BARE_DELETION]
 
 
 def test_dependabot_s_whole_change_is_refused(tmp_path):
@@ -340,8 +368,8 @@ def test_a_version_shadowed_by_its_markers_is_refused(tmp_path):
         ),
     )
     assert lowered(tmp_path, base=AS_WRITTEN, head=head) == [
-        ("sqlalchemy", "2.1.9 is gone for Python 3.13, and 2.0.58, 2.1.9 left")
-    ]
+        ("sqlalchemy", "2.1.9 is gone for Python 3.13, and nothing left")
+    ], "the surviving block is still marked for 3.12: 3.13 is left with nothing"
 
 
 def test_a_version_shadowed_by_its_python_versions_is_refused(tmp_path):
@@ -356,7 +384,7 @@ def test_a_version_shadowed_by_its_python_versions_is_refused(tmp_path):
         ),
     )
     assert lowered(tmp_path, base=AS_WRITTEN, head=head) == [
-        ("sqlalchemy", "2.1.9 is gone for Python 3.13, and 2.0.58, 2.1.9 left")
+        ("sqlalchemy", "2.1.9 is gone for Python 3.13, and nothing left")
     ]
 
 
@@ -375,7 +403,19 @@ def test_each_group_is_read_on_its_own(tmp_path):
         ("x", "2.0", None, None, {"dev": 'python_version == "3.13"'}),
     )
     assert lowered(tmp_path, base=base, head=(base[0],)) == [
-        ("x", "2.0 is gone for Python 3.13, and 1.0 left")
+        ("x", "2.0 is gone for Python 3.13 in the dev group, and nothing left")
+    ]
+
+
+def test_two_blocks_of_one_version_are_read_where_each_holds(tmp_path):
+    """One version, a block for each Python; the 3.13 block deleted. The
+    set of versions stands, and what is said is what 3.13 is left."""
+    base = (
+        ("x", "2.0", None, None, {"main": 'python_version == "3.12"'}),
+        ("x", "2.0", None, None, {"main": 'python_version == "3.13"'}),
+    )
+    assert lowered(tmp_path, base=base, head=(base[0],)) == [
+        ("x", "2.0 is gone for Python 3.13, and nothing left")
     ]
 
 
@@ -432,7 +472,7 @@ def test_a_python_the_range_no_longer_names_is_compared_no_more(tmp_path):
     assert check.lowered(base, check.read(directory)) == []
     # The same lock on a range that still names 3.13: refused, as before.
     still = a_side(tmp_path, "still", AS_WRITTEN[:4])
-    assert check.lowered(base, check.read(still)) == [THE_FINDING]
+    assert check.lowered(base, check.read(still)) == [BARE_DELETION]
 
 
 def test_the_python_range_is_read_from_the_standard_tables_where_the_lock_names_none(
@@ -470,8 +510,21 @@ def test_a_pin_lowered_in_an_extra_is_asked_for_too(tmp_path):
 
 def test_poetry_s_standard_tables_are_read(tmp_path):
     assert check.constraints({"project": {"dependencies": ["b>=1", "a>=1"]}}) == {
-        "a": ["a>=1"],
-        "b": ["b>=1"],
+        ("project", "a"): ["a>=1"],
+        ("project", "b"): ["b>=1"],
+    }
+    poetry = {
+        "tool": {
+            "poetry": {
+                "dependencies": {"python": ">=3.12", "a": ">=1"},
+                "group": {"dev": {"dependencies": {"diff-cover": "11"}}},
+            }
+        }
+    }
+    assert check.constraints(poetry) == {
+        ("main", "a"): ">=1",
+        ("main", "python"): ">=3.12",
+        ("group:dev", "diff-cover"): "11",
     }
 
 
@@ -643,7 +696,7 @@ def test_a_package_does_not_answer_for_itself(tmp_path):
     )
     assert check.requirements(
         check.blocks(check.read(a_side(tmp_path, "one", (itself,)))[1])
-    ) == {"greenlet": {"sqlalchemy": {(">=1", None)}}}
+    ) == {"greenlet": {"sqlalchemy": {(">=1", (), None)}}}
 
 
 def test_a_requirer_only_on_one_side_is_read(tmp_path):
@@ -723,7 +776,20 @@ def test_the_lock_as_it_stands_lowers_nothing_and_guards_what_it_holds_twice(tmp
     its = check.blocks(base[1])
     doubled = [name for name, blocks in its.items() if len(blocks) > 1]
     if not doubled:
-        pytest.skip("the lock holds no package in two versions")
+        dqx = [
+            entry
+            for (_, name), entry in check.constraints(base[0]).items()
+            if name == "databricks-labs-dqx"
+        ]
+        assert not any(
+            "<2.1" in str(entry) for entry in dqx
+        ), "the lock holds sqlalchemy once while pyproject still pins DQX below 2.1"
+        pytest.skip(
+            "the lock holds no package in two versions, and nothing asks for one"
+        )
+    assert (
+        "sqlalchemy" in doubled
+    ), "pyproject pins DQX below 2.1: sqlalchemy is locked twice"
     for name in doubled:
         highest = max(its[name], key=lambda block: check.Version(block["version"]))
         head = (
@@ -735,6 +801,260 @@ def test_the_lock_as_it_stands_lowers_nothing_and_guards_what_it_holds_twice(tmp
         )
         found = [package for package, _ in check.lowered(base, head)]
         assert found == [name], name
+
+
+# ------------------------------------------- the change chooses nothing of its reading
+
+
+def test_the_pythons_are_pyproject_s_and_not_the_change_s_own_statement(
+    tmp_path, capsys
+):
+    """The way through the second reading: the change's own lock says it is
+    for fewer Pythons -- a line the content hash does not cover, so
+    `poetry check --lock` passes it, and an install on 3.13 is handed the
+    lower version. It is no lock Poetry wrote from pyproject."""
+    head = a_side(tmp_path, "head", DEPENDABOT_S)
+    text = (head / "poetry.lock").read_text()
+    old = 'python-versions = ">=3.12,<3.14"\n'
+    assert text.count(old) == 1, "the statement under [metadata]"
+    (head / "poetry.lock").write_text(
+        text.replace(old, 'python-versions = ">=3.12,<3.13"\n')
+    )
+    base = a_side(tmp_path, "base", AS_WRITTEN)
+
+    assert check.main(["--base", str(base), "--head", str(head)]) == check.USAGE
+
+    assert (
+        "poetry.lock says it is for >=3.12,<3.13, and pyproject.toml asks for >=3.12,<3.14"
+        in (capsys.readouterr().err)
+    )
+
+
+def test_where_pyproject_names_no_range_the_lock_s_statement_is_read(tmp_path):
+    """A project on the standard tables that says no Python range of its
+    own: the lock's statement is all there is, and it is read."""
+    project = '[project]\ndependencies = ["a>=1"]\n'
+    directory = a_side(tmp_path, "one", THE_BASE, project)
+    assert check.pythons(*check.read(directory)) == ["3.12", "3.13"]
+    (directory / "poetry.lock").write_text(
+        a_lock(*THE_BASE).replace(
+            'python-versions = ">=3.12,<3.14"', 'python-versions = ">=3.13,<3.14"'
+        )
+    )
+    assert check.pythons(*check.read(directory)) == ["3.13"]
+
+
+def test_a_minor_is_named_by_a_range_when_any_patch_of_it_is(tmp_path):
+    """`>=3.12.1,<3.14` names 3.12, though 3.12.0 is not in it; and a block
+    that admits 3.13 from its second patch on is held for 3.13."""
+    ranged = PYPROJECT.replace('python = ">=3.12,<3.14"', 'python = ">=3.12.1,<3.14"')
+    directory = a_side(tmp_path, "one", THE_BASE, ranged)
+    assert check.pythons(*check.read(directory)) == ["3.12", "3.13"]
+    for_312 = ("sqlalchemy", "2.0.58", None, None, {"main": FOR_312})
+    for_313 = ("sqlalchemy", "2.1.9", None, None, {"main": FOR_313})
+    a = ("a", "1.0", {"sqlalchemy": ">=2.0"})
+    assert lowered(
+        tmp_path,
+        base=(a, for_312, for_313),
+        head=(a, for_313),
+        pyproject=ranged,
+        head_pyproject=ranged,
+    ) == [("sqlalchemy", "2.0.58 is gone for Python 3.12, and nothing left")]
+    late = ">=3.13.2"
+    high = ("sqlalchemy", "2.1.9", None, None, {"main": FOR_313}, late)
+    low = ("sqlalchemy", "2.0.58", None, None, {"main": FOR_313}, late)
+    assert lowered(tmp_path, base=(a, high), head=(a, low)) == [
+        ("sqlalchemy", "2.1.9 is gone for Python 3.13, and 2.0.58 left")
+    ]
+
+
+@pytest.mark.parametrize(
+    "marker",
+    [
+        'sys_platform == "win32"',
+        'platform_machine == "aarch64"',
+        'platform_system == "Windows" and platform_machine == "arm64"',
+        'python_full_version >= "3.13.2"',
+    ],
+)
+def test_a_marker_naming_a_machine_is_read_for_more_than_this_one(tmp_path, marker):
+    """Whatever machine runs the gate, a lowering for another is seen."""
+    base = (("a", "1.0", {"x": ">=1"}), ("x", "2.0", None, None, {"main": marker}))
+    head = (("a", "1.0", {"x": ">=1"}), ("x", "1.0", None, None, {"main": marker}))
+    found = lowered(tmp_path, base=base, head=head)
+    assert [package for package, _ in found] == ["x"], found
+
+
+def test_poetry_s_shorthand_is_read_as_poetry_reads_it():
+    admits = check.admits
+    assert admits(("^0", None), "0.5") and not admits(("^0", None), "1.0")
+    assert admits(("^0.0", None), "0.0.5") and not admits(("^0.0", None), "0.1")
+    assert admits(("~1", None), "1.5") and not admits(("~1", None), "2.0")
+
+
+def test_a_requirement_stated_as_a_list_of_tables_is_read_as_each(tmp_path):
+    """This lock states two requirements that way. Each table is read, and
+    the loss is a requirer's doing where every table that holds excludes
+    the version; where one that holds still admits it, it is no one's."""
+    for_312 = {"version": ">=2.0,<2.1", "markers": 'python_version == "3.12"'}
+    for_313 = {"version": ">=2.0,<2.1", "markers": 'python_version == "3.13"'}
+    head = without(THE_BASE[:4], "a", "1.0") + (
+        ("a", "2.0", {"sqlalchemy": [for_312, for_313]}),
+    )
+    assert lowered(tmp_path, head=head) == []
+    head = without(THE_BASE[:4], "a", "1.0") + (
+        ("a", "2.0", {"sqlalchemy": [for_312, for_313, {"version": ">=2.0"}]}),
+    )
+    assert lowered(tmp_path, head=head) == [
+        ("sqlalchemy", "2.1.9 is gone, and 2.0.58 left")
+    ], "one table that holds still admits the version"
+
+
+def test_a_requirement_stated_in_a_block_marked_for_a_python_holds_only_there(tmp_path):
+    """A requirer locked once per Python states its requirement in each
+    block: what its 3.12 block requires holds on 3.12 alone."""
+    for_312 = (
+        "a",
+        "2.0",
+        {"sqlalchemy": ">=2.0,<2.1"},
+        None,
+        {"main": 'python_version == "3.12"'},
+    )
+    for_313 = ("a", "2.1", {"sqlalchemy": ">=2.0"}, None, {"main": FOR_313})
+    assert lowered(
+        tmp_path, head=without(THE_BASE[:4], "a", "1.0") + (for_312, for_313)
+    ) == [("sqlalchemy", "2.1.9 is gone for Python 3.13, and 2.0.58 left")]
+    narrowed = for_313[:2] + ({"sqlalchemy": ">=2.0,<2.1"},) + for_313[3:]
+    assert (
+        lowered(tmp_path, head=without(THE_BASE[:4], "a", "1.0") + (for_312, narrowed))
+        == []
+    )
+
+
+def test_a_dependency_moved_between_pyproject_s_tables_asks(tmp_path):
+    """The same pin, in the development group now: the main group loses
+    the package, and pyproject says so."""
+    moved = PYPROJECT.replace('b = ">=1"\n', "") + (
+        '\n[tool.poetry.group.dev.dependencies]\nb = ">=1"\n'
+    )
+    to_dev = (
+        ("a", "1.0", {"sqlalchemy": ">=2.0"}),
+        ("b", "1.0", None, None, {"dev": 'python_version >= "3.6"'}, None, ["dev"]),
+    ) + THE_BASE[2:]
+    assert lowered(tmp_path, head=to_dev, head_pyproject=moved) == []
+    assert lowered(tmp_path, head=to_dev) == [
+        ("b", "1.0 is gone in the main group, and nothing left")
+    ]
+
+
+def test_a_version_may_go_from_a_python_where_what_required_it_was_withdrawn(tmp_path):
+    """The only requirer of a package pyproject does not name was updated,
+    and requires it on 3.12 alone now: 3.13 may lose it."""
+    base = (("r", "1.0", {"p": ">=1"}), ("p", "1.0"))
+    head = (
+        ("r", "2.0", {"p": {"version": ">=1", "markers": 'python_version == "3.12"'}}),
+        ("p", "1.0", None, None, {"main": 'python_version == "3.12"'}),
+    )
+    assert lowered(tmp_path, base=base, head=head) == []
+    named = PYPROJECT.replace('b = ">=1"\n', 'b = ">=1"\np = ">=1"\n')
+    assert lowered(
+        tmp_path, base=base, head=head, pyproject=named, head_pyproject=named
+    ) == [
+        ("p", "1.0 is gone for Python 3.13, and nothing left")
+    ], "where pyproject names the package, pyproject requires it"
+
+
+def test_a_version_is_not_excused_by_an_extra_bringing_the_package(tmp_path):
+    """A package that reaches a Python only through an extra is installed
+    with that extra, as every lane does: its loss is not excused."""
+    by_an_extra = (("a", "1.0", None, {"sql": ["sqlalchemy (>=2)"]}),) + THE_BASE[2:]
+    assert lowered(tmp_path, base=by_an_extra, head=by_an_extra[:3]) == [
+        ("sqlalchemy", "2.1.9 is gone, and 2.0.58 left")
+    ]
+
+
+def test_a_requirer_updated_to_drop_its_requirement_forces_nothing(tmp_path):
+    """Where pyproject names the package, pyproject requires it: a
+    requirer's letting go does not account for a version's loss."""
+    head = without(THE_BASE[:4], "a", "1.0") + (("a", "2.0"),)
+    assert lowered(tmp_path, head=head) == [
+        ("sqlalchemy", "2.1.9 is gone, and 2.0.58 left")
+    ]
+
+
+def test_the_command_says_which_requirer_accounts_for_a_loss(tmp_path, capsys):
+    """The gate takes the lock's word for what a requirer requires: it
+    says whose word, and what the word was."""
+    base = a_side(tmp_path, "base", THE_BASE)
+    head = a_side(
+        tmp_path,
+        "head",
+        without(THE_BASE[:4], "a", "1.0")
+        + (("a", "2.0", {"sqlalchemy": ">=2.0,<2.1"}),),
+    )
+
+    assert check.main(["--base", str(base), "--head", str(head)]) == check.CLEAN
+
+    assert capsys.readouterr().out.splitlines() == [
+        "The lock lowers no package the change did not ask for (4 packages read).",
+        "A requirer's own change accounts for:",
+        "  sqlalchemy 2.1.9 on Python 3.12: not admitted by a, which requires >=2.0,<2.1",
+        "  sqlalchemy 2.1.9 on Python 3.13: not admitted by a, which requires >=2.0,<2.1",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("markers", "why"),
+    [
+        ("markers = {main = 1}\n", "no text"),
+        ("markers = [1]\n", "no text and no table"),
+    ],
+)
+def test_markers_that_cannot_be_read_cannot_hold(tmp_path, markers, why):
+    """A block's markers no text, and markers no text and no table: each
+    is refused as unreadable, and read as neither holding nor holding
+    for nothing."""
+    directory = a_side(tmp_path, "one", THE_BASE)
+    text = (directory / "poetry.lock").read_text()
+    at = text.index("\n", text.index("groups =", text.index('name = "sqlalchemy"'))) + 1
+    (directory / "poetry.lock").write_text(text[:at] + markers + text[at:])
+    with pytest.raises(check.Unreadable, match=why):
+        check.lowered(check.read(directory), check.read(directory))
+
+
+def test_a_block_that_lists_no_group_is_main_s_and_dev_s(tmp_path):
+    """A block of a lock that lists no groups -- one of version 2.0 -- is
+    held for both. When the change's block names the main group alone,
+    the dev group's loss is seen."""
+    base = a_side(
+        tmp_path, "base", (("a", "1.0", {"p": ">=1"}), ("p", "1.0"), THE_BASE[2])
+    )
+    text = (base / "poetry.lock").read_text()
+    at = text.index('name = "p"')
+    line = text.index("groups", at)
+    (base / "poetry.lock").write_text(
+        text[:line] + text[line:].replace('groups = ["main"]\n', "", 1)
+    )
+    assert check.held_for(check.blocks(check.read(base)[1])["p"][0]) == {"*"}
+    head = a_side(
+        tmp_path, "head", (("a", "1.0", {"p": ">=1"}), ("p", "1.0"), THE_BASE[2])
+    )
+    assert check.lowered(check.read(base), check.read(head)) == [
+        ("p", "1.0 is gone in the dev group, and nothing left")
+    ]
+
+
+def test_a_requirement_that_did_not_change_accounts_for_nothing_whatever_it_says(
+    tmp_path,
+):
+    """Only a changed requirement accounts for a loss: one that stands as
+    it was, though it would not admit the lost version, is no one's doing."""
+    strict = (("a", "1.0", {"sqlalchemy": ">=2.0,<2.1"}),) + THE_BASE[1:]
+    head = without(strict, "a", "1.0") + (("a", "2.0", {"sqlalchemy": ">=2.0,<2.1"}),)
+    head = without(head, "sqlalchemy", "2.1.9")
+    assert lowered(tmp_path, base=strict, head=head) == [
+        ("sqlalchemy", "2.1.9 is gone, and 2.0.58 left")
+    ]
 
 
 # ---------------------------------------------------------------- the command
