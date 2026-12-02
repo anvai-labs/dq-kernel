@@ -827,7 +827,7 @@ lowers a package.
   as no lock Poetry wrote; the repository's lock as it
   stands, read against itself and collapsed package by package; and
   the step as the workflow holds it, run in a real repository against a
-  real remote. Ninety-four ways the reading and the step could regress --
+  real remote. Ninety-seven ways the reading and the step could regress --
   the change's own statement of its Pythons read before pyproject's; a
   lock for fewer Pythons reading; a minor named by its first patch alone;
   a marker naming a machine, or an implementation, read for the runner's
@@ -841,10 +841,12 @@ lowers a package.
   pyproject names read as unnamed, or gone unremarked while it is named;
   a loss anywhere said as everywhere's, and where Python and group are
   paired, the group unsaid; a line of the standard's tables split at its
-  first semicolon, its marker unread or read from its own text, and a
-  line the standard cannot read read as unmarked -- were put back one at
-  a time, eighty-two of the script and twelve of the workflow, and each
-  fails a test. Three
+  first semicolon, its marker unread or read from its own text, a line
+  the standard cannot read read as unmarked, a table of Poetry's in a
+  list read as a line, a list read by its first alone, judged before
+  every line of it is read, or read as needing all -- were put back one
+  at a time, eighty-five of the script and twelve of the workflow, and
+  each fails a test. Three
   things building it found, each now a test: the excuse written for a
   withdrawn requirement was first written too wide; a block held for
   every group contributed no group to the comparison, so a change could
@@ -877,6 +879,19 @@ lowers a package.
   A line of Poetry's own tables is read as it was, its marker after its
   first semicolon: Poetry 2.5.0 refuses a marker written in one ("Could
   not parse version constraint: ;"), and a URL there is a table's.
+* *A sixth review, of that fix, found three minors in it, each taken in.*
+  A list of entries had been taken for the standard's lines alone. But
+  Poetry's own tables spell a requirement several ways, each for its
+  Python, as a list of tables too: handed to the standard's reader as
+  lines, they made a lock that had not changed exit 2, where the reading
+  on `main` read it. So each of a list is read by what it is -- a table
+  of Poetry's, or a line of the standard's. And a list was judged as its
+  lines were read, so that one which could not be read went unsaid when
+  a line before it lived: every one of a list is read before any is
+  judged. And the note said that Poetry refuses a line the standard's
+  reader refuses, which is true one way only: Poetry reads `p >= 1.0.*`,
+  and packaging 26.4 does not. There the gate's exit 2 is loud, and
+  spelled `>=1.0` it is the same line.
 * *Seen in GitHub.* PR #109's own runs, green in every job: 46814577918 on
   the first reading, 46819832715 on the second, 46825278170 on the third,
   46912223152 on the fourth and 46918282263 on the fifth (`40783c8`, the
