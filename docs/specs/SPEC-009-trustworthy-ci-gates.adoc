@@ -767,11 +767,10 @@ lowers a package.
   Poetry's `~` and read as no range, so such a requirement could never
   account for a loss (latent: this lock spells none). The excuse for a
   withdrawn requirement was silent where the other names its requirer,
-  and is now read per group, as the reading is, and says whose
-  requirement stopped holding. It could have excused a package an extra
-  still brings, and no longer does -- nor may such a package leave the
-  lock, nor one pyproject.toml still names: every lane installs every
-  extra, and a lock without them would not install. A marker naming an
+  and says now whose requirement stopped holding. Nor may a package leave
+  the lock while pyproject.toml still names it, for a Python the range
+  names: a lock without it would not install. (An entry whose marker holds
+  for none of them is dead, and is no naming.) A marker naming an
   implementation is read for CPython and for PyPy. And the machine is
   read as four spellings over three systems -- not, as a line above said
   at first, two machines. And where a version is lost from one group on
@@ -780,6 +779,31 @@ lowers a package.
   here: a minor is tried at its first patch and at a high one, so a
   block capped below the patch the runner itself runs is read as held --
   compared, never passed over.
+* *A fourth review, of the changes made for the third, found two of them
+  refusing legitimate refreshes* -- the one failure that has no bypass.
+  A requirement had been scoped by the groups of the block stating it.
+  But Poetry resolves a package's blocks once, for every group the
+  package is held for, so a cap set in a package held for the dev group
+  alone bounds what the main group reads. Read that way, the gate refused
+  for `main` a lowering that it accounted for in `dev`, by the same
+  requirer: a dev-only package here capping `sqlalchemy` below 2.1. And
+  "an extra brings it" had been read from every package's own extras, on
+  a claim this note made and this lock refutes -- that every lane installs
+  every extra. The lanes install the project's extras; nine packages that
+  `sqlalchemy`'s own extras name are not in the lock at all. Read that
+  way, the gate would have refused `greenlet` leaving a lock in which
+  nothing hard requires it. Both were reproduced on `main`'s lock in
+  both shapes before the change. Both clauses are back to the third
+  reading's, which the third review found clean: a requirement holds for
+  a Python by the markers of the block that states it and of its own,
+  and not by the block's groups; a package's own extras never bring it.
+  What the fourth reading added that is sound stays: `~=` by the
+  standard; the withdrawal named; PyPy; the message's pairs; and a
+  package pyproject still names kept in the lock.
+* *Two things are said here rather than read otherwise:* a marker naming
+  the runner's own release or version is read as the runner's, for no
+  lane installs a block gated on another's; and a patch is tried at its
+  first and at a high one.
 * *Held by* `dq/tests/test_check_lock.py`: the rule on locks written for
   each way of asking and each way of lowering, Python by Python, and
   for each form Poetry writes a requirement or a marker in; an excerpt
