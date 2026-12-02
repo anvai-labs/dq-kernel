@@ -1,0 +1,142 @@
+= SPEC-027: The suite on Spark 4, read before it is supported
+:toc:
+:sectlinks.
+
+Status: Accepted +
+Date: 2026-12-02 +
+Driven by: ADR-002, ADR-010, ADR-011 +
+Milestone: M5 +
+Depends on: SPEC-009, SPEC-011 +
+
+== Purpose
+
+Spark 4 is to be supported at 1.0, and nothing in CI has ever read the
+suite on it. The pin is exact -- `pyspark = "3.5.10"` -- and the lanes
+install that and no other; so every claim the repository makes about its
+Spark path is a claim about Spark 3.5.
+
+*What exists* (PyPI, read on 2026-12-01). `pyspark` 4.0.0 to 4.3.0, of
+which 4.3.0 is the newest; `delta-spark` 4.4.1 requires
+`pyspark>=4.0.1,<=4.2.0`, and its 4.3 line `<=4.1.1`. The newest pair
+that exists is Spark 4.2.0 with Delta 4.4.1: Spark 4.3 has no Delta.
+`pydeequ` is 1.7.0, for Spark 3.5 alone, and the Deequ JAR under `lib/`
+is `2.0.21-spark-3.5`.
+
+*What was measured* on that pair, with pydeequ absent, on Python 3.12
+and Java 21: 3518 passed, 36 failed, 27 skipped, 16 errors, in four
+minutes. Of the 52 that did not pass, 37 are Deequ's absence -- sixteen
+test modules that cannot be imported without `pydeequ`, twenty tests in
+mixed modules that run Deequ or the schema-validation engine, and the
+engines listing, which says honestly that `pydeequ` is not installed.
+The other nine trace to five roots in the kernel:
+
+. The business-rules strategy for negative values compares every column
+  with zero, text columns included. Spark 3.5 gives null for text; Spark
+  4, where ANSI is the default, raises `NumberFormatException` on the cast.
+. Schema inference: where 3.5 inferred a schema, Spark 4 refuses to merge
+  the types first, so the kernel's own refusal of a shape-losing schema is
+  never reached.
+. The profiler: its watch on a row-taking call is not met on Spark 4,
+  and one aggregate comes back with no row.
+. The SQLAlchemy sink's two ways of reading a Spark frame store different
+  JSON text on Spark 4.
+. The CDF adapter: an error Delta 3.3 raises at scan time, Delta 4.4 does
+  not, so nothing is translated to remediation.
+
+*The first obstacle is in the suite, not in the kernel.* The session
+`spark` fixture of `dq/tests/conftest.py` is welded to Deequ: it imports
+`pydeequ` unconditionally, puts the Deequ and DQDL JARs on the session's
+class path, and excludes pydeequ's own coordinates. With pydeequ absent
+the fixture raises, and every test that uses a Spark session errors --
+344 of them, before any can say whether the kernel works.
+
+== In scope
+
+* The suite's session `spark` fixture: one that needs no Deequ, and one
+  with Deequ in it for the engines built on Deequ.
+* Each of the five roots above: fixed so the kernel behaves as on Spark
+  3.5, or refused before data is read with the kernel's own error.
+* A lane in the public CI that reads the suite on Spark 4 in every pull
+  request, and blocks nothing.
+* The reading of that lane: which tests fail, which are known to, and
+  what makes the lane red.
+
+== Out of scope
+
+* Deequ on Spark 4. `pydeequ` and the Deequ JAR are for Spark 3.5; the
+  `deequ` extra stays what it is, and an engine built on Deequ refuses on
+  another Spark before data is read.
+* Making the lane required, and widening the pin. Both are the owner's
+  decision, on the evidence this spec gathers; until then the pin is
+  exact and the lane is advisory.
+* The pipeline-expectation compiler (SPEC-023), which waits on Spark 4.
+* Any change to what a plan means. The kernel's semantic versions stand
+  (ADR-010): Spark 4 is to answer the same plans the same way.
+* Making `dq-kernel` installable with Spark 4 -- classifiers, the
+  `requires-python` and Spark ranges of the wheel. That follows parity.
+
+== Contracts
+
+* *Two sessions, not one.* The session fixture `spark` builds a session
+  from whatever PySpark is installed and asks for no Deequ. A fixture of
+  its own builds the session with Deequ and DQDL on its class path, and
+  is skipped -- not failed -- where `pydeequ` is not installed or the
+  Spark is not 3.5. No test takes Deequ's presence from the environment:
+  a test that runs a Deequ-built engine asks for that fixture by name.
+* *A kernel built on Spark refuses what that Spark cannot do, before data
+  is read.* The negative-values strategy compares a column with zero only
+  where the column is of a numeric type. The CDF adapter names the Delta
+  it reads where an error it translates does not come.
+* *The same answer on both Sparks.* The native Spark adapter and each
+  portable engine answer the shared fixtures of `dq/sdk/fixtures/`
+  alike on Spark 3.5.10 and on 4.2.0; where they do not, the engine
+  declares it in its capabilities rather than approximating.
+* *A lane that blocks nothing and hides nothing.* The public CI gains a
+  job that installs Spark 4.2.0 with Delta 4.4.1 and no `pydeequ`, on
+  Python 3.12 and Java 21, and runs the whole suite. No job needs it.
+  Its summary names each test that failed outside the known failures and
+  each known failure that passed, and either makes the job red -- a red
+  that blocks no merge, and is seen.
+* *Known failures are a list that only shrinks.* The tests Spark 4 fails
+  are kept in a file of the repository, each with the root it traces to.
+  A test is added to it only by amending this spec with what was measured.
+* *The lane's environment is resolved once.* It is not laid over an
+  environment built for another Spark: during the measurement, installing
+  Spark 4 over a Poetry-built environment overwrote a namespace package
+  and broke `databricks.sdk`. The lane resolves its own.
+
+== Acceptance gates
+
+* G1 — The session fixture `spark` needs no Deequ: on Python 3.12 with the
+  lock's packages and `pydeequ` absent, the suite reports no error for
+  Deequ's absence, and each test that needs Deequ is skipped with one
+  reason.
+* G2 — With `pydeequ` installed nothing changes: on Spark 3.5.10 the
+  public lanes count as before this spec, give or take the tests it adds,
+  and the Deequ session carries both JARs as it does today.
+* G3 — Each of the five roots is answered, and answered the same on
+  Spark 3.5.10 and 4.2.0; each has a test that fails on a Spark where it
+  is not.
+* G4 — The native Spark adapter and each portable engine answer the shared
+  fixtures alike on both Sparks, or declare in their capabilities what
+  they do not.
+* G5 — A lane reads the suite on Spark 4.2.0 with Delta 4.4.1 in every
+  pull request: in no job's `needs`, and its summary names what failed
+  and what passed that was known to fail.
+* G6 — The lane goes red on a failure outside the known failures and on a
+  known failure that passes, and on nothing else; each way it could lie
+  fails a test of its own.
+* G7 — Seen in GitHub: the lane's first run on a pull request, read -- its
+  figures, the known failures it names, and a merge it did not block.
+
+== Progress
+
+* [ ] G1
+* [ ] G2
+* [ ] G3
+* [ ] G4
+* [ ] G5
+* [ ] G6
+* [ ] G7
+
+Links: ADR-002; ADR-010; ADR-011; SPEC-009; SPEC-011; SPEC-023.
