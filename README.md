@@ -10,7 +10,7 @@ engine-agnostic by design.
 pip install dq-kernel[spark]
 ```
 
-Requires Python 3.12/3.13. The Spark path needs Java 17 and a Spark 3.5.9 runtime.
+Requires Python 3.12/3.13. The Spark path needs Java 17 and a Spark 3.5.10 runtime.
 
 Every release is built, signed and attested by the workflow that publishes it, and nothing is
 published before it has been checked. `pip` does not check attestations; the commands that do

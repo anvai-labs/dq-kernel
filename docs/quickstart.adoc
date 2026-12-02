@@ -12,7 +12,7 @@ link:error-catalog.adoc[error catalog].
 pip install 'dq-kernel[spark,deequ]'
 ----
 
-Requires Python 3.12/3.13, Java 17, and a Spark 3.5.9 runtime. The portable rules can also
+Requires Python 3.12/3.13, Java 17, and a Spark 3.5.10 runtime. The portable rules can also
 run with no Spark at all: `pip install 'dq-kernel[arrow]'` needs only Python.
 
 == 2. Define rules
@@ -91,7 +91,7 @@ has the details; `examples/arrow_rule.conf` is a complete rule pack.
 |===
 |Component |Tested versions
 |Python |3.12, 3.13
-|Spark |3.5.9
+|Spark |3.5.10
 |PyDeequ |1.7.0
 |Deequ JAR |2.0.21-spark-3.5
 |Java |17

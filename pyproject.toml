@@ -45,10 +45,10 @@ filelock = ">=4.2.1"                # security: SQLite lock DB reopen fix
 pywin32-ctypes = {version = "^0.2.0", markers = "sys_platform == 'win32'"}
 
 # Optional heavy dependencies (install with poetry install -E <extra>)
-pyspark = {version = "3.5.9", optional = true}
+pyspark = {version = "3.5.10", optional = true}
 pydeequ = {version = "1.7.0", optional = true}
 boto3 = {version = "^1.26.0", optional = true}
-databricks-sdk = {version = ">=0.123,<0.171", optional = true}
+databricks-sdk = {version = ">=0.123,<0.172", optional = true}
 great_expectations = {version = ">=1.24,<2", optional = true}
 delta-spark = {version = ">=3.3,<3.4", optional = true}
 # DQX 0.17.x requires Python <3.13 (hence the python marker). Its
@@ -92,7 +92,7 @@ black = "26.10.1"                  # Formatting (lint runs on 3.13)
 flake8 = ">=6,<8"               # Linting only
 bandit = "^1.7.5"               # Security scanning only
 pip-audit = "^2.10.1"             # Audit lane runs on 3.13
-diff-cover = "11.0.4"
+diff-cover = "11.0.5"
 hypothesis = ">=6.100,<7"      # Property-based tests for the pure kernel
 # The OpenTelemetry observer is also tested through the real API, with the
 # SDK's in-memory providers: nothing is exported off the process.
