@@ -752,14 +752,29 @@ lowers a package.
   when any patch of it is. A requirement stated as a list of tables is
   read as each of them -- this lock holds two. One stated in a block
   marked for a Python holds only there. A marker naming a platform is
-  read for Linux, macOS and Windows, on two machines, and not for the
-  runner's alone. Poetry's `^0`, `^0.0` and `~1` are read as Poetry
+  read for Linux, macOS and Windows, on four machine spellings, and not
+  for the runner's alone. Poetry's `^0`, `^0.0` and `~1` are read as Poetry
   reads them. A dependency moved between pyproject's tables asks. And a
   version that nothing requires on a Python any more may go there,
   where pyproject does not name the package. When a loss is a
   requirer's own doing, the gate says which requirer and with what
   requirement -- for it takes the lock's word for it, and the monthly
   resolve is what shows a requirement that lies.
+* *A third independent review found no major* -- every attack of the two
+  before it refused or excused as this says, on the real lock and in the
+  real runs, and no change refused that lowers nothing unasked -- and
+  minors at the edges, each taken in. PEP 440's `~=` had been taken for
+  Poetry's `~` and read as no range, so such a requirement could never
+  account for a loss (latent: this lock spells none). The excuse for a
+  withdrawn requirement was silent where the other names its requirer,
+  and is now read per group, as the reading is. It could have excused a
+  package an extra still names, and no longer does. A marker naming an
+  implementation is read for CPython and for PyPy. And the machine is
+  read as four spellings over three systems -- not, as a line above said
+  at first, two machines. One thing stays as it is, and is said here: a
+  minor is tried at its first patch and at a high one, so a block capped
+  below the patch the runner itself runs is read as held -- compared,
+  never passed over.
 * *Held by* `dq/tests/test_check_lock.py`: the rule on locks written for
   each way of asking and each way of lowering, Python by Python, and
   for each form Poetry writes a requirement or a marker in; an excerpt
