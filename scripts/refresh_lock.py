@@ -158,8 +158,15 @@ def spelled_requirement(requirement) -> str:
         return "—"
     if isinstance(requirement, dict):
         said = str(requirement.get("version", ""))
-        if requirement.get("extras"):
-            said += f" [{', '.join(requirement['extras'])}]"
+        extras = requirement.get("extras")
+        if not extras:
+            pass
+        elif isinstance(extras, list):
+            # Said with each one's own spelling: a list of what is no string
+            # raised here, and would have lost the month's refresh.
+            said += " [" + ", ".join(str(one) for one in extras) + "]"
+        else:
+            said += f" extras = {extras!r}"  # a shape Poetry does not write
         if requirement.get("optional"):
             said += ", optional"
         if requirement.get("markers"):
@@ -197,17 +204,20 @@ def meaning(requirement):
     cannot be told one condition without a reading of markers that this
     account does not make. The rest of a table is compared as it stands.
 
-    An empty value is no value, in every field of a table: an empty
-    marker, an empty list of extras, and in the rest an empty string, a
-    list or a table. None is another meaning to a missing one, where it
-    drew a line that said nothing; a value against none still is.
+    An empty value is no value, wherever it stands: asked first of every
+    reading, so alike of a table's version, its extras, its markers and
+    the rest, and of a requirement's own value, a string or a list of
+    tables. None is another meaning to a missing one, where each drew a
+    line that said nothing; a value against none still is.
     """
+    if not a_value(requirement):
+        return None
     if isinstance(requirement, dict):
         return (
-            requirement.get("version"),
-            meaning(requirement.get("extras") or []),
+            meaning(requirement.get("version")),
+            meaning(requirement.get("extras")),
             bool(requirement.get("optional")),
-            requirement.get("markers") or None,
+            meaning(requirement.get("markers")),
             {
                 key: value
                 for key, value in requirement.items()
