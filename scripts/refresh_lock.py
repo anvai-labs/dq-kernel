@@ -181,24 +181,38 @@ def canonical(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
+def a_value(value) -> bool:
+    """Return whether a key of a table holds a value: an empty string, an
+    empty list or an empty table holds none, as a missing key holds none."""
+    return value is not None and value not in ("", [], {})
+
+
 def meaning(requirement):
     """Return what a requirement means, to tell a change from a respelling.
 
     A name is read as the indexes spell it, and a list -- what an extra
-    brings, a table's extras, a requirement's tables -- in no order; an
-    empty marker is no marker. A version and a marker are read as they are
-    spelled, so each respelling of one draws a line, truthful as spelled:
-    two spellings of a marker cannot be told one condition without a
-    reading of markers that this account does not make. The rest of a
-    table is compared as it stands.
+    brings, a table's extras, a requirement's tables -- in no order. A
+    version and a marker are read as they are spelled, so each respelling
+    of one draws a line, truthful as spelled: two spellings of a marker
+    cannot be told one condition without a reading of markers that this
+    account does not make. The rest of a table is compared as it stands.
+
+    An empty value is no value, in every field of a table: an empty
+    marker, an empty list of extras, and in the rest an empty string, a
+    list or a table. None is another meaning to a missing one, where it
+    drew a line that said nothing; a value against none still is.
     """
     if isinstance(requirement, dict):
         return (
             requirement.get("version"),
-            meaning(requirement.get("extras")),
+            meaning(requirement.get("extras") or []),
             bool(requirement.get("optional")),
             requirement.get("markers") or None,
-            {key: value for key, value in requirement.items() if key not in READ},
+            {
+                key: value
+                for key, value in requirement.items()
+                if key not in READ and a_value(value)
+            },
         )
     if isinstance(requirement, list):
         return tuple(sorted((meaning(one) for one in requirement), key=repr))
