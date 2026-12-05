@@ -697,6 +697,70 @@ def test_without_the_library_a_version_is_ordered_by_the_numbers_in_it(monkeypat
     assert refresh.spelled({"2.10.0", "2.9.0"}) == "2.9.0, 2.10.0"
 
 
+# ------------------------------------------- what else a lock may hold, and how it is read
+
+
+def a_package(version, table):
+    """Return a lock of one package at ``version`` requiring ``x`` by ``table``."""
+    return (
+        f'[[package]]\nname = "p"\nversion = "{version}"\n'
+        'python-versions = ">=3.12"\n[package.dependencies]\n'
+        f"x = {table}\n"
+    )
+
+
+def test_the_rest_of_a_table_is_compared_and_said():
+    """A dependency's table is read by its version, its extras, its being
+    optional and its markers -- and by whatever else it holds: another key
+    changed drew no line, a silent miss. It is said now, as it stands."""
+    was = a_package("1.0", '{version = ">=1", url = "https://h/a"}')
+    now = a_package("1.1", '{version = ">=1", url = "https://h/b"}')
+    assert refresh.moved(was, now)["requirements"] == [
+        ("p", ("x: >=1 url = https://h/a → >=1 url = https://h/b",))
+    ]
+    stood = a_package("1.1", '{version = ">=1", url = "https://h/a"}')
+    assert refresh.moved(was, stood)["requirements"] == []
+
+
+def test_an_empty_marker_is_no_marker():
+    """A table whose marker is written empty and one that has none are one
+    meaning. They drew a line that said nothing: ``x: >=1 → >=1``."""
+    assert (
+        refresh.moved(
+            a_package("1.0", '{version = ">=1", markers = ""}'),
+            a_package("1.1", '{version = ">=1"}'),
+        )["requirements"]
+        == []
+    )
+
+
+def test_a_version_the_standard_cannot_read_is_ordered_below_the_rest():
+    """Where the packaging library is installed, a version it cannot read
+    falls back on the numbers in its text, and is ordered below every
+    version it can: it had been ordered above them all, and `newest` took
+    `1.0-custom` over `2.0`. It raises nowhere."""
+    if refresh.Version is None:
+        pytest.skip("the packaging library, which reads a version by the standard")
+    assert refresh.order("1.0-custom") < refresh.order("0.1")
+    assert refresh.newest({"1.0-custom": "custom", "2.0": "two"}) == "two"
+    assert refresh.spelled({"1.0-custom", "2.0"}) == "1.0-custom, 2.0"
+    twice = '[[package]]\nname = "p"\nversion = "1.0-custom"\n\n[[package]]\nname = "p"\nversion = "2.0"\n'
+    assert refresh.moved(twice, twice + '[[package]]\nname = "p"\nversion = "3.0"\n')[
+        "moved"
+    ] == [("p", {"1.0-custom", "2.0"}, {"1.0-custom", "2.0", "3.0"})]
+
+
+def test_a_package_s_version_written_twice_is_read_once_the_latter():
+    """A lock holds each of a package's versions once. Written twice -- as
+    Poetry does not write it -- the latter is the one read, and a test
+    says so."""
+    twice = (
+        '[[package]]\nname = "p"\nversion = "1.0"\n[package.dependencies]\nx = ">=1"\n'
+        '\n[[package]]\nname = "p"\nversion = "1.0"\n[package.dependencies]\nx = ">=2"\n'
+    )
+    assert refresh.blocks(twice)["p"]["1.0"]["dependencies"] == {"x": ">=2"}
+
+
 # ------------------------------------------------------------- the command `lock`
 
 

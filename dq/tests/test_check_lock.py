@@ -1319,6 +1319,73 @@ def test_a_list_of_poetry_s_own_tables_is_read_as_its_tables(tmp_path):
     )
 
 
+def test_a_line_of_the_standard_s_under_an_extra_s_table_is_read_by_the_reader(
+    tmp_path,
+):
+    """The standard's tables are `project` and each of its extras. Under an
+    extra's, a line is read by the standard's reader as it is under
+    `project`: a URL that holds a semicolon is no marker -- the eighth
+    review found this edge read rightly and held by no test."""
+    pyproject = PYPROJECT + (
+        "[project.optional-dependencies]\nsql = ["
+        + said("c @ https://host/c;q=1")
+        + "]\n"
+    )
+    assert (
+        lowered(
+            tmp_path,
+            base=WITH_C,
+            head=WITH_C,
+            pyproject=pyproject,
+            head_pyproject=pyproject,
+        )
+        == []
+    )
+    assert (
+        lowered(
+            tmp_path,
+            base=WITH_W,
+            head=THE_BASE,
+            pyproject=pyproject,
+            head_pyproject=pyproject,
+        )
+        == []
+    )
+
+
+def test_a_poetry_group_named_like_a_table_of_the_standard_s_is_poetry_s(tmp_path):
+    """A Poetry group is `group:<its name>`, whatever the name: one called
+    `project`, and one called `extra:x`, hold Poetry's ranges, and are read
+    as Poetry's -- not as the standard's lines, which a bare range is not."""
+    pyproject = PYPROJECT + (
+        "\n[tool.poetry.group.project.dependencies]\n"
+        'w = [">=1", ">=2"]\n'
+        '\n[tool.poetry.group."extra:x".dependencies]\n'
+        'v = [">=1"]\n'
+    )
+    both = WITH_W + (("v", "1.0"),)
+    assert (
+        lowered(
+            tmp_path,
+            base=both,
+            head=both,
+            pyproject=pyproject,
+            head_pyproject=pyproject,
+        )
+        == []
+    )
+    assert lowered(
+        tmp_path,
+        base=both,
+        head=THE_BASE,
+        pyproject=pyproject,
+        head_pyproject=pyproject,
+    ) == [
+        ("v", "gone, while still named by pyproject.toml"),
+        ("w", "gone, while still named by pyproject.toml"),
+    ]
+
+
 def test_every_line_of_a_list_is_read_before_any_is_judged():
     """A line that cannot be read is said so, wherever it stands in the
     list: before a line that lives, after one, and after one that is
