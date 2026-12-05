@@ -783,6 +783,53 @@ def test_an_empty_value_is_no_value_in_every_field():
         ] == [("p", (line,))], was
 
 
+def test_an_empty_value_is_no_value_wherever_it_stands():
+    """The class was closed in a dependency's table and nowhere else: a
+    requirement's own value spelled empty against the requirement gone, an
+    empty version against none, and an extra's list written empty against
+    the extra gone, each still drew a line that said nothing. The rule is
+    asked first of every reading now -- and an empty marker or list of
+    extras leaves no mark on a line."""
+    gone = '[[package]]\nname = "p"\nversion = "1.1"\npython-versions = ">=3.12"\n'
+    for empty in ('""', "[]"):
+        assert refresh.moved(a_package("1.0", empty), gone)["requirements"] == [], empty
+    assert (
+        refresh.moved(
+            a_package("1.0", '{version = "", markers = "python_version >= \'3.12\'"}'),
+            a_package("1.1", "{markers = \"python_version >= '3.12'\"}"),
+        )["requirements"]
+        == []
+    )
+    with_an_extra = (
+        '[[package]]\nname = "p"\nversion = "VERSION"\npython-versions = ">=3.12"\n'
+        "[package.extras]\nx = []\n"
+    )
+    assert (
+        refresh.moved(with_an_extra.replace("VERSION", "1.0"), gone)["requirements"]
+        == []
+    )
+    assert refresh.spelled_requirement({"version": ">=1", "markers": ""}) == ">=1"
+    assert refresh.spelled_requirement({"version": ">=1", "extras": []}) == ">=1"
+
+
+def test_an_extras_that_is_no_list_of_strings_is_spelled_as_it_stands():
+    """A table's ``extras`` that is not a list of strings raised -- since the
+    account was first written, and no test had a shape like it: in the
+    resolving job it would go red, and no refresh would open. It is spelled
+    as it stands."""
+    was = a_package("1.0", '{version = ">=1"}')
+    for shape, said in (
+        ("[[]]", "[[]]"),
+        ("[1]", "[1]"),
+        ("1", "extras = 1"),
+        ('"ab"', "extras = 'ab'"),
+    ):
+        now = a_package("1.1", f'{{version = ">=1", extras = {shape}}}')
+        assert refresh.moved(was, now)["requirements"] == [
+            ("p", (f"x: >=1 → >=1 {said}",))
+        ], shape
+
+
 def test_a_version_the_standard_cannot_read_is_ordered_below_the_rest():
     """Where the packaging library is installed, a version it cannot read
     falls back on the numbers in its text, and is ordered below every
