@@ -280,6 +280,7 @@ def test_the_evidence_of_a_split_reaches_the_evidence_sink_with_the_run(
     assert evidence["success"] is True
 
 
+@pytest.mark.usefixtures("deequ")
 def test_the_loader_refuses_a_rule_that_asks_rows_of_an_engine_that_cannot_tag_them(
     spark,
 ):

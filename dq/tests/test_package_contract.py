@@ -15,6 +15,8 @@ from unittest.mock import Mock
 import dq
 import pytest
 
+from dq.tests.conftest import DEEQU_ABSENT
+
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -180,6 +182,7 @@ def test_uninstalled_source_tree_version_is_explicit(monkeypatch):
 
 
 def test_pydeequ_17_exposes_expected_spark35_adapter_and_dqdl():
+    pytest.importorskip("pydeequ", reason=DEEQU_ABSENT)
     os.environ["SPARK_VERSION"] = "3.5"
     import pydeequ
     from pydeequ.dqdl import EvaluateDataQuality

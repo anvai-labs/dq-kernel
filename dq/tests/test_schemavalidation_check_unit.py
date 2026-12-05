@@ -5,6 +5,10 @@
 
 import pytest
 
+from dq.tests.conftest import skip_unless_deequ_rides
+
+skip_unless_deequ_rides()
+
 from dq.engine.schemavalidation.schemavalidation_check import SchemavalidationCheck
 
 

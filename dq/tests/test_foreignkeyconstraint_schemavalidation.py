@@ -2,6 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import pytest
+
+from dq.tests.conftest import skip_unless_deequ_rides
+
+skip_unless_deequ_rides()
 from pyspark.sql.types import LongType, StringType, StructField, StructType
 
 from dq.tests.schemavalidation_support import (

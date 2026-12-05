@@ -610,6 +610,7 @@ def jvm_working_directory(spark, path):
         filesystem.setWorkingDirectory(before)
 
 
+@pytest.mark.usefixtures("deequ")
 def test_the_guide_s_way_of_running_an_engine_draft_runs(spark, tmp_path, monkeypatch):
     """The Python the user guide shows for running a draft is the Python that
     runs, with the draft dq-suggest writes and the session it is shown with."""
@@ -617,7 +618,6 @@ def test_the_guide_s_way_of_running_an_engine_draft_runs(spark, tmp_path, monkey
 
     from dq.tests.test_documented_snippets import DOCS, python_block_after
 
-    pytest.importorskip("pydeequ", reason="the deequ engine needs its extra")
     monkeypatch.chdir(tmp_path)
     with jvm_working_directory(spark, tmp_path):
         pq.write_table(FIXTURE, "orders.parquet")

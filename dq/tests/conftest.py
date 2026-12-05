@@ -1,14 +1,66 @@
 # Copyright 2024 Data Quality Framework Contributors
 # SPDX-License-Identifier: Apache-2.0
 
+import importlib.util
 import logging
 import os
 import sys
+from importlib.metadata import PackageNotFoundError, version
 
 import pytest
 from pyhocon import ConfigFactory
 
 os.environ["SPARK_VERSION"] = "3.5"
+
+#: Deequ's JAR and DQDL's, put on the session's class path where Deequ rides.
+DEEQU_JARS = "lib/deequ-2.0.21-spark-3.5.jar,lib/dqdl-1.0.0.jar"
+
+#: The Spark Deequ's JAR is built for, release by release; the engines
+#: built on Deequ run on.
+DEEQU_S_SPARK = "3.5"
+
+#: Why a test that needs Deequ is skipped -- one reason, wherever it is
+#: asked for: by the ``deequ`` fixture, by a module that skips itself, by
+#: a test that needs the package alone.
+DEEQU_ABSENT = (
+    "Deequ is not in the session: pydeequ is not installed, "
+    "or PySpark is not 3.5, which Deequ's JAR is built for"
+)
+
+
+def deequ_rides_along() -> bool:
+    """Return whether the suite's session is to carry Deequ.
+
+    It is asked of what is installed, and never of what a test would like:
+    ``pydeequ`` is importable, and PySpark is the release Deequ's JAR is
+    built for. The question is put without importing either -- a top-level
+    name is found without importing it; and a finder that refuses the
+    name, as a test's may, is an answer that it is not importable.
+    """
+    try:
+        pyspark = version("pyspark")
+    except PackageNotFoundError:
+        return False
+    if pyspark.split(".")[:2] != DEEQU_S_SPARK.split("."):
+        return False
+    try:
+        return importlib.util.find_spec("pydeequ") is not None
+    except ImportError:
+        return False
+
+
+def skip_unless_deequ_rides() -> None:
+    """Skip the module that calls this where Deequ does not ride in the session.
+
+    For a test module that cannot be imported without ``pydeequ`` -- one
+    that imports Deequ, or a kernel module built on it, at its top -- and
+    for no other: put right after the imports that precede the first of
+    those, for nothing after it runs. A test that only runs an engine
+    built on Deequ asks for the ``deequ`` fixture instead. Either way the
+    reason is ``DEEQU_ABSENT``. Held by ``dq/tests/test_deequ_fixture.py``.
+    """
+    if not deequ_rides_along():
+        pytest.skip(DEEQU_ABSENT, allow_module_level=True)
 
 
 def pytest_collection_modifyitems(config, items):
@@ -62,25 +114,44 @@ def the_loader_is_stood_in_for(monkeypatch):
 
 @pytest.fixture(scope="session")
 def spark():
+    """The suite's one Spark session, built from whatever PySpark is installed.
+
+    A process has one JVM, and its class path is settled when the JVM
+    starts: so there is one session, and whether Deequ rides in it is
+    settled here, once, from what is installed (``deequ_rides_along``).
+    A test that runs an engine built on Deequ asks for the ``deequ``
+    fixture by name, and is skipped where Deequ is not in the session --
+    it never takes Deequ's presence from the environment. So the suite
+    reads on Spark 3.5 without ``pydeequ``, and on a Spark Deequ has no
+    JAR for (SPEC-027).
+    """
     os.environ.setdefault("PYSPARK_PYTHON", sys.executable)
     os.environ.setdefault("PYSPARK_DRIVER_PYTHON", sys.executable)
-    import pydeequ
     from pyspark.sql import SparkSession
 
-    jars = "lib/deequ-2.0.21-spark-3.5.jar,lib/dqdl-1.0.0.jar"
-    spark = (
-        SparkSession.builder.master("local")
-        .appName("test-dqframework")
-        .config("spark.jars", jars)
-        .config("spark.jars.excludes", pydeequ.f2j_maven_coord)
-        .getOrCreate()
-    )
-    print(pydeequ.deequ_maven_coord, pydeequ.f2j_maven_coord)
+    builder = SparkSession.builder.master("local").appName("test-dqframework")
+    if deequ_rides_along():
+        import pydeequ
+
+        builder = builder.config("spark.jars", DEEQU_JARS).config(
+            "spark.jars.excludes", pydeequ.f2j_maven_coord
+        )
+        print(pydeequ.deequ_maven_coord, pydeequ.f2j_maven_coord)
+    spark = builder.getOrCreate()
     yield spark
     gateway = spark.sparkContext._gateway
     spark.stop()
     if gateway is not None:
         gateway.shutdown()
+
+
+@pytest.fixture
+def deequ(spark):
+    """The session with Deequ in it, for a test that runs an engine built on
+    Deequ; skipped, with the one reason, where the session carries none."""
+    if not deequ_rides_along():
+        pytest.skip(DEEQU_ABSENT)
+    return spark
 
 
 @pytest.fixture

@@ -107,6 +107,7 @@ def process_engine_load_with_config(config):
     return EngineLoader().load_engine(config.get(keys.DQ_ENGINE_NAME, None), config)
 
 
+@pytest.mark.usefixtures("deequ")
 def test_deequ_engine_load_success(dqrule_deequ_config):
     engine = process_engine_load_with_config(config=dqrule_deequ_config)
     assert isinstance(engine, DQEngine)
@@ -117,6 +118,7 @@ def test_greatexpectations_engine_load_success(dqrule_greatexpectations_config):
     assert isinstance(engine, DQEngine)
 
 
+@pytest.mark.usefixtures("deequ")
 def test_schemavalidation_engine_load_success(dqrule_schemavalidation_config):
     engine = process_engine_load_with_config(config=dqrule_schemavalidation_config)
     assert isinstance(engine, DQEngine)

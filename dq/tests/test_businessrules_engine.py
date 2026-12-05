@@ -6,6 +6,10 @@ import os
 os.environ["SPARK_VERSION"] = "3.5"
 import pytest
 
+from dq.tests.conftest import skip_unless_deequ_rides
+
+skip_unless_deequ_rides()
+
 from dq.engine.businessrules.businessrules_engine import BusinessrulesEngine
 from dq.engine.businessrules.strategies import NoNegativeValuesStrategy
 from dq.tests.helpers import assert_overall_success

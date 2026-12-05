@@ -14,7 +14,7 @@ import re
 import pytest
 
 from dq import engines as cli
-from dq.engine.registry import BUILT_IN_ENGINES, ENTRY_POINT_GROUP
+from dq.engine.registry import BUILT_IN_ENGINES, ENTRY_POINT_GROUP, importable
 from dq.tests.test_package_contract import _run_with_blocked_imports
 
 
@@ -33,6 +33,10 @@ def test_json_output_is_stable_and_complete(capsys):
     listed = {engine["name"]: engine for engine in payload["engines"]}
     assert set(listed) == set(BUILT_IN_ENGINES)
     assert [engine["name"] for engine in payload["engines"]] == sorted(listed)
+    # The listing says what is true of this environment: a library that is
+    # not installed is said to be missing, with how to install it, and its
+    # engine's capabilities are not guessed at.
+    installed = importable("pydeequ")
     deequ = listed["deequ"]
     assert deequ == {
         "name": "deequ",
@@ -41,18 +45,26 @@ def test_json_output_is_stable_and_complete(capsys):
         "class": "DeequEngine",
         "payload_key": "checks",
         "extras": ["spark", "deequ"],
-        "installed": True,
-        "missing": [],
+        "installed": installed,
+        "missing": [] if installed else ["pydeequ"],
         "problem": None,
-        "install_hint": None,
+        "install_hint": (
+            None
+            if installed
+            else "pip install 'dq-kernel[spark,deequ]'  (or: poetry install -E spark -E deequ)"
+        ),
         "renamed_from": [],
-        "capabilities": {
-            "criticality": "native",
-            "row_filter": False,
-            "failed_rows": False,
-            "persistence": True,
-            "row_outcomes": False,
-        },
+        "capabilities": (
+            {
+                "criticality": "native",
+                "row_filter": False,
+                "failed_rows": False,
+                "persistence": True,
+                "row_outcomes": False,
+            }
+            if installed
+            else None
+        ),
     }
     assert listed["businessrules"]["renamed_from"] == ["custom"]
 
