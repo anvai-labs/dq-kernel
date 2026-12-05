@@ -508,8 +508,9 @@ def lives(entry, pythons: list, standard: bool = False) -> bool:
 
     An entry is Poetry's table; a text of Poetry's own, whose marker
     follows its first semicolon -- a range of Poetry's holds none, and a
-    URL there is a table's; or a list. What a list holds is its table's
-    to say (``of_the_standard``): Poetry's own tables spell a requirement
+    URL there is a table's; or a list. What Poetry accepts in a list is
+    its table's to say (``of_the_standard``): Poetry's own tables spell a
+    requirement
     several ways, each for its Python, as a list of tables -- or of
     ranges, a shape its documentation does not describe and its reader
     takes -- and the standard's tables spell lines, each read by the
