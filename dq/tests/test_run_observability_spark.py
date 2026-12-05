@@ -15,7 +15,7 @@ from pyhocon import ConfigFactory
 
 from dq.dq_framework import DQFramework
 from dq.observability import LOG_FORMAT_VARIABLE, InMemoryObserver
-from dq.tests.observability_support import in_memory_observability
+from dq.tests.observability_support import in_memory_observatory
 
 # Every test here runs a rule whose engine is built on Deequ. The module
 # imports without pydeequ, so it does not skip itself: it asks for the
