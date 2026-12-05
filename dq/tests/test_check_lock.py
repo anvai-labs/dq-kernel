@@ -1186,6 +1186,189 @@ def test_a_package_pyproject_names_under_a_dead_marker_may_leave_the_lock(tmp_pa
     ) == [("b", "gone, while still named by pyproject.toml")]
 
 
+#: The branch's lock with ``c``, which the standard's tables alone name.
+WITH_C = THE_BASE + (("c", "1.0"),)
+
+
+def named_by(line) -> str:
+    """Return pyproject with ``c`` named in the standard's tables by ``line``."""
+    return PYPROJECT + "[project]\ndependencies = [" + said(line) + "]\n"
+
+
+def test_a_line_of_the_standard_whose_url_holds_a_semicolon_is_no_marker(tmp_path):
+    """The standard reads ``c @ https://host/c;q=1`` as a package taken from
+    a URL, and says nothing of the Python. Read at its first semicolon it
+    was the marker ``q=1``: the gate could not read a lock that had not
+    changed, and could not say a package leaving that pyproject names."""
+    pyproject = named_by("c @ https://host/c;q=1")
+    assert (
+        lowered(
+            tmp_path,
+            base=WITH_C,
+            head=WITH_C,
+            pyproject=pyproject,
+            head_pyproject=pyproject,
+        )
+        == []
+    )
+    assert lowered(
+        tmp_path,
+        base=WITH_C,
+        head=THE_BASE,
+        pyproject=pyproject,
+        head_pyproject=pyproject,
+    ) == [("c", "gone, while still named by pyproject.toml")]
+
+
+def test_the_marker_after_such_a_url_is_found_after_it(tmp_path):
+    """A marker may follow such a URL, and where it starts is the
+    standard's to say: one naming 3.13 alone keeps the package in the lock
+    while 3.13 is named, and one naming no Python of the range lets it
+    leave."""
+    alive = named_by('c @ https://host/c;q=1 ; python_version >= "3.13"')
+    assert lowered(
+        tmp_path,
+        base=WITH_C,
+        head=THE_BASE,
+        pyproject=alive,
+        head_pyproject=alive,
+    ) == [("c", "gone, while still named by pyproject.toml")]
+    dead = named_by('c @ https://host/c;q=1 ; python_version < "3.12"')
+    assert (
+        lowered(
+            tmp_path,
+            base=WITH_C,
+            head=THE_BASE,
+            pyproject=dead,
+            head_pyproject=dead,
+        )
+        == []
+    )
+
+
+def test_a_line_of_the_standard_that_the_standard_cannot_read_is_unreadable(tmp_path):
+    """``c>=1;q=1`` is no requirement the standard knows. What cannot be
+    read excuses nothing: said so, and not read as a line with no marker."""
+    pyproject = named_by("c>=1;q=1")
+    with pytest.raises(check.Unreadable, match="the standard cannot read: 'c>=1;q=1'"):
+        lowered(
+            tmp_path,
+            base=WITH_C,
+            head=WITH_C,
+            pyproject=pyproject,
+            head_pyproject=pyproject,
+        )
+
+
+#: The branch's lock with ``w``, which Poetry's own tables alone name.
+WITH_W = THE_BASE + (("w", "2.0"),)
+
+
+def poetry_naming_w(tables) -> str:
+    """Return pyproject with ``w`` named, in Poetry's own table, by a list
+    of its tables -- a requirement spelled several ways, each for its
+    Python."""
+    return PYPROJECT.replace(
+        'sqlalchemy = { version = ">=2.0,<2.2", optional = true }\n',
+        'sqlalchemy = { version = ">=2.0,<2.2", optional = true }\n'
+        "w = [\n"
+        + "".join(
+            f'    {{version = ">=1", markers = {said(marker)}}},\n' for marker in tables
+        )
+        + "]\n",
+    )
+
+
+def test_a_list_of_poetry_s_own_tables_is_read_as_its_tables(tmp_path):
+    """Poetry's own tables spell a requirement several ways, each for its
+    Python, as a list of tables. Each is read as a table of Poetry's --
+    the sixth review found them handed to the standard's reader as lines,
+    which made a lock that had not changed exit 2. One naming a Python of
+    the range keeps the package in the lock; one naming none lets it
+    leave."""
+    pyproject = poetry_naming_w(
+        ['python_version == "3.14"', 'python_version == "3.12"']
+    )
+    assert (
+        lowered(
+            tmp_path,
+            base=WITH_W,
+            head=WITH_W,
+            pyproject=pyproject,
+            head_pyproject=pyproject,
+        )
+        == []
+    )
+    assert lowered(
+        tmp_path,
+        base=WITH_W,
+        head=THE_BASE,
+        pyproject=pyproject,
+        head_pyproject=pyproject,
+    ) == [("w", "gone, while still named by pyproject.toml")]
+    for_none = poetry_naming_w(['python_version == "3.14"'])
+    assert (
+        lowered(
+            tmp_path,
+            base=WITH_W,
+            head=THE_BASE,
+            pyproject=for_none,
+            head_pyproject=for_none,
+        )
+        == []
+    )
+
+
+def test_every_line_of_a_list_is_read_before_any_is_judged():
+    """A line that cannot be read is said so, wherever it stands in the
+    list: before a line that lives, after one, and after one that is
+    dead. And a line that lives names the package, whatever a dead one
+    beside it says."""
+    live = 'c>=1 ; python_version >= "3.12"'
+    dead = 'c>=1 ; python_version < "3.12"'
+    pythons = ["3.12", "3.13"]
+    for entry in ([live, "c>=1;"], ["c>=1;", live], [dead, "c>=1;"]):
+        with pytest.raises(check.Unreadable, match="the standard cannot read: 'c>=1;'"):
+            check.lives(entry, pythons, standard=True)
+    assert check.lives([dead, live], pythons, standard=True)
+    assert check.lives([live, dead], pythons, standard=True)
+    assert not check.lives(
+        [dead, 'c>=1 ; python_version == "3.14"'], pythons, standard=True
+    )
+
+
+def test_a_list_of_poetry_s_own_ranges_is_read_as_ranges(tmp_path):
+    """Poetry's reader takes a requirement spelled several ways as a list
+    of bare ranges too, though its documentation does not describe it: two
+    constraints, with no marker. Read by the table each list comes from,
+    they are ranges of Poetry's; read as lines of the standard's, the gate
+    could not read a lock that had not changed. A range of Poetry's names
+    every Python of the range."""
+    bare = PYPROJECT.replace(
+        'sqlalchemy = { version = ">=2.0,<2.2", optional = true }\n',
+        'sqlalchemy = { version = ">=2.0,<2.2", optional = true }\n'
+        'w = [">=1", ">=2"]\n',
+    )
+    assert bare != PYPROJECT, "the edit happened"
+    assert (
+        lowered(
+            tmp_path,
+            base=WITH_W,
+            head=WITH_W,
+            pyproject=bare,
+            head_pyproject=bare,
+        )
+        == []
+    )
+    assert lowered(
+        tmp_path,
+        base=WITH_W,
+        head=THE_BASE,
+        pyproject=bare,
+        head_pyproject=bare,
+    ) == [("w", "gone, while still named by pyproject.toml")]
+
+
 def test_a_withdrawal_in_one_group_is_no_withdrawal_while_another_requirer_stands(
     tmp_path,
 ):
@@ -1239,8 +1422,8 @@ def test_a_requirement_spelled_as_text_with_a_dead_marker_is_dead():
     assert check.lives("p>=1", ["3.13"])
     assert check.lives("p>=1; python_version == '3.13'", ["3.13"])
     assert not check.lives("p>=1; python_version == '3.12'", ["3.13"])
-    assert not check.lives(["p>=1; python_version == '3.12'"], ["3.13"])
-    assert check.lives(["p>=1; python_version == '3.12'"], ["3.12", "3.13"])
+    assert not check.lives(["p>=1; python_version == '3.12'"], ["3.13"], True)
+    assert check.lives(["p>=1; python_version == '3.12'"], ["3.12", "3.13"], True)
     assert not check.lives(
         {"version": ">=1", "markers": 'python_version == "3.12"'}, ["3.13"]
     )
