@@ -672,6 +672,20 @@ Amended 2026-12-01, at night: the month's refresh has a second chance.
   before the second chance, it would have resolved the lock again and put
   the result on the one branch -- the head of the pull request that was
   waiting for its approval. A delayed run is late; this one was held.
+* *Seen in GitHub, the second chance's own run.* Due on 2026-12-03 at
+  06:47 UTC, it came on the fourth at 06:44:33 UTC, 23 h 57 min after
+  its time: run 47283685708, the `schedule` event, on `main`
+  (`794598c`), a success of twelve seconds. The asking job said "A run of
+  lock-refresh.yml has succeeded on main since 2026-12-01: run
+  46804343712, a schedule created at 2026-12-02T03:40:52Z. This month's
+  refresh is not owed again" -- the first scheduled run counted as the
+  month's, as the question was written to let it -- and the other two
+  jobs were skipped. So of the month's two times each came a day late,
+  and each was held or owed as it should be. And what no schedule did: a
+  push to #116 on 2026-12-02, at about 16:47 UTC, brought no run of the
+  public lane at all -- the head had no check to its name, and no red,
+  until it was pushed again. A required check that never starts waits for
+  ever; it is seen in the merge box as *Expected*, and nowhere else.
 ====
 
 [NOTE]
