@@ -946,7 +946,8 @@ lowers a package.
   as no lock Poetry wrote; the repository's lock as it
   stands, read against itself and collapsed package by package; and
   the step as the workflow holds it, run in a real repository against a
-  real remote. A hundred ways the reading and the step could regress --
+  real remote. A hundred and two ways the reading and the step could
+  regress --
   the change's own statement of its Pythons read before pyproject's; a
   lock for fewer Pythons reading; a minor named by its first patch alone;
   a marker naming a machine, or an implementation, read for the runner's
@@ -964,9 +965,11 @@ lowers a package.
   the standard cannot read read as unmarked; a list read as the
   standard's whatever table it is from, or as Poetry's, a range of
   Poetry's in a list read as a line, a list read by its first alone,
-  judged before every line of it is read, or read as needing all -- were
-  put back one at a time, eighty-eight of the script and twelve of the
-  workflow, and each fails a test. Three things building it found, each
+  judged before every line of it is read, or read as needing all; a list
+  under an extra's table read as Poetry's, and a Poetry group named like
+  a table of the standard's read as the standard's -- were put back one
+  at a time, ninety of the script and twelve of the workflow, and each
+  fails a test. Three things building it found, each
   now a test: the excuse written for a withdrawn requirement was first
   written too wide; a block held for every group contributed no group to
   the comparison, so a change could narrow a package to fewer groups
@@ -1021,7 +1024,8 @@ lowers a package.
   Poetry 2.5.2 reading the two ranges and the gate refusing the first. So
   a list is read by the table it comes from, which `constraints()` has
   always known: Poetry's own tables spell ranges and tables, and the
-  standard's tables spell lines. Nothing in a list is told by its shape.
+  standard's tables spell lines. Nothing Poetry accepts in a list is told
+  by its shape.
 * *And the lane went red on this note itself.* The example the fifth
   review's fix is about, `c @ https://host/p;q=1`, is a link to the check
   of the documentation's links, which reads an AsciiDoc file as plain
@@ -1030,6 +1034,15 @@ lowers a package.
   signing identity, met again on an example. `lychee.toml` is told that
   an example is not a link either, and a test holds the pattern to the
   note.
+
+* *An eighth review, of that, found the routing's one edge that matters
+  untested, and a sentence too wide.* A URL line under an extra's table,
+  and a Poetry group named like a table of the standard's, were read
+  rightly and held by no test: two ways the reading could regress lived
+  through every test. Both are held now. And the note said that nothing
+  in a list is told by its shape; a table under the standard's still is,
+  as a table -- a shape Poetry refuses, and one the reader would refuse
+  were it a line. Said as it is.
 * *Seen in GitHub.* PR #109's own runs, green in every job: 46814577918 on
   the first reading, 46819832715 on the second, 46825278170 on the third,
   46912223152 on the fourth and 46918282263 on the fifth (`40783c8`, the
