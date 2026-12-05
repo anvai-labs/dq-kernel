@@ -52,8 +52,9 @@ the fixture raises, and every test that uses a Spark session errors --
 
 == In scope
 
-* The suite's session `spark` fixture: one that needs no Deequ, and one
-  with Deequ in it for the engines built on Deequ.
+* The suite's session `spark` fixture: the one session, which needs no
+  Deequ; and a fixture `deequ` that hands it to the engines built on
+  Deequ, where Deequ rides in it.
 * Each of the five roots above: fixed so the kernel behaves as on Spark
   3.5, or refused before data is read with the kernel's own error.
 * A lane in the public CI that reads the suite on Spark 4 in every pull
@@ -77,12 +78,17 @@ the fixture raises, and every test that uses a Spark session errors --
 
 == Contracts
 
-* *Two sessions, not one.* The session fixture `spark` builds a session
-  from whatever PySpark is installed and asks for no Deequ. A fixture of
-  its own builds the session with Deequ and DQDL on its class path, and
-  is skipped -- not failed -- where `pydeequ` is not installed or the
-  Spark is not 3.5. No test takes Deequ's presence from the environment:
-  a test that runs a Deequ-built engine asks for that fixture by name.
+* *One session, and Deequ's place settled once.* A process has one JVM,
+  and its class path is settled when the JVM starts: so the suite has one
+  session. The fixture `spark` builds it from whatever PySpark is
+  installed, and whether Deequ and DQDL ride in it is settled there, once,
+  from what is installed -- `pydeequ` importable, and PySpark the release
+  Deequ's JAR is built for. A fixture `deequ` hands that session to a test
+  that runs an engine built on Deequ, and is skipped -- not failed, with
+  one reason -- where Deequ is not in it; and a test module that cannot be
+  imported without `pydeequ` skips itself first, with the same reason. No
+  test takes Deequ's presence from the environment: a test that needs
+  Deequ asks for the fixture by name.
 * *A kernel built on Spark refuses what that Spark cannot do, before data
   is read.* The negative-values strategy compares a column with zero only
   where the column is of a numeric type. The CDF adapter names the Delta
@@ -104,6 +110,40 @@ the fixture raises, and every test that uses a Spark session errors --
   environment built for another Spark: during the measurement, installing
   Spark 4 over a Poetry-built environment overwrote a namespace package
   and broke `databricks.sdk`. The lane resolves its own.
+
+[NOTE]
+====
+Amended 2026-12-05, as G1 was built: one session, not two. The contract
+above first asked for two sessions -- one without Deequ, one with -- and
+cannot be kept in one process: a JVM's class path is settled when it
+starts. So there is one session, and whether Deequ rides in it is asked
+once, of what is installed, when it is built.
+
+* *What was measured, before anything was changed.* On Spark 3.5.9 with
+  `pydeequ` not installed, the suite did not run: "Interrupted: 16 errors
+  during collection". In all sixteen the session fixture's own
+  `import pydeequ` was the first to fail. After the fixture alone was
+  mended, 344 tests would error before any could say whether the kernel
+  works on another Spark.
+* *Two ways of asking, and one reason.* A test that only runs an engine
+  built on Deequ asks for the `deequ` fixture; a module that cannot be
+  imported without `pydeequ` skips itself at its top, before the first
+  import that needs it. Both say the same thing, `DEEQU_ABSENT` in
+  `conftest.py`. Before this, three places skipped for Deequ in words of
+  their own.
+* *A module-level skip is for what cannot be imported, and for nothing
+  else.* The first cut of it chose modules by a mention of Deequ and put
+  it into forty-one, where sixteen needed it -- among them tests that
+  exist to run without `pydeequ`. Redone by what a module imports, and
+  held by a scan of the test files: a module that imports Deequ, or a
+  kernel module built on it, at its top skips itself first; none carries
+  the skip without such an import; no test skips for Deequ in words of
+  its own; and a test that refers to Deequ asks for the fixture.
+* *Asking a JVM for a class.* `java.lang.Class.forName` through py4j
+  refused a class the session was running with: it reads through py4j's
+  own loader, which holds none of a session's JARs. Asked of the loader a
+  thread of that JVM is given, it answers.
+====
 
 == Acceptance gates
 
