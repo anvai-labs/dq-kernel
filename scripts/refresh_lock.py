@@ -55,6 +55,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -62,6 +63,13 @@ import time
 import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
+
+try:
+    from packaging.version import InvalidVersion, Version
+except (
+    ImportError
+):  # the job that proposes runs the runner's own Python, and installs nothing
+    Version = None
 
 LOCK = Path("poetry.lock")
 
@@ -94,12 +102,127 @@ def run(argv, capture=False):
     )
 
 
-def versions(text: str) -> dict:
-    """Return each locked package's versions, by name."""
+def blocks(text: str) -> dict:
+    """Return each locked package's blocks, by name: ``{version: block}``."""
     locked = {}
     for package in tomllib.loads(text)["package"]:
-        locked.setdefault(package["name"], set()).add(package["version"])
+        locked.setdefault(package["name"], {})[package["version"]] = package
     return locked
+
+
+def versions(text: str) -> dict:
+    """Return each locked package's versions, by name."""
+    return {name: set(found) for name, found in blocks(text).items()}
+
+
+def order(version: str) -> tuple:
+    """Return what to order a version by.
+
+    By the packaging standard where its library is installed -- beside
+    Poetry, in the job that resolves -- and else by the numbers in the
+    version's text: there ``2.10.0`` is over ``2.9.0``, but a pre-release
+    is over the release of its number, and an epoch is not read.
+    """
+    if Version is not None:
+        try:
+            return (0, Version(version))
+        except InvalidVersion:
+            pass
+    return (1, [int(n) for n in re.findall(r"\d+", version)])
+
+
+def newest(found: dict) -> dict:
+    """Return a package's block of its highest version."""
+    return found[max(found, key=order)]
+
+
+def spelled_requirement(requirement) -> str:
+    """Return a requirement as the lock spells it, on one line.
+
+    A version; a table's version, with what else the table says; or a
+    list -- the requirements an extra brings, or a requirement's tables,
+    each for its own Python, each in parentheses, for a table carries
+    semicolons of its own. What is not there is ``—``.
+    """
+    if requirement is None:
+        return "—"
+    if isinstance(requirement, dict):
+        said = str(requirement.get("version", ""))
+        if requirement.get("extras"):
+            said += f" [{', '.join(requirement['extras'])}]"
+        if requirement.get("optional"):
+            said += ", optional"
+        if requirement.get("markers"):
+            said += f" ; {requirement['markers']}"
+        return said
+    if isinstance(requirement, list):
+        return ", ".join(
+            f"({spelled_requirement(one)})" if isinstance(one, dict) else str(one)
+            for one in requirement
+        )
+    return str(requirement)
+
+
+def canonical(name: str) -> str:
+    """Return a name as the indexes spell it: its case, and runs of ``-``,
+    ``_`` and ``.``, aside."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def meaning(requirement):
+    """Return what a requirement means, to tell a change from a respelling.
+
+    A name is read as the indexes spell it, and a list -- what an extra
+    brings, a table's extras, a requirement's tables -- in no order. A
+    version and a marker are read as they are spelled, so each respelling
+    of one draws a line, truthful as spelled: two spellings of a marker
+    cannot be told one condition without a reading of markers that this
+    account does not make.
+    """
+    if isinstance(requirement, dict):
+        return (
+            requirement.get("version"),
+            meaning(requirement.get("extras")),
+            bool(requirement.get("optional")),
+            requirement.get("markers"),
+        )
+    if isinstance(requirement, list):
+        return tuple(sorted((meaning(one) for one in requirement), key=repr))
+    return requirement
+
+
+def requirement_changes(before: dict, after: dict) -> tuple:
+    """Return how a package's own requirements differ, its highest version
+    to its highest: a line for each one added, changed or gone -- which
+    Pythons it asks for, what it depends on, and what its extras bring."""
+    was, is_now = newest(before), newest(after)
+    pythons = (
+        (
+            (
+                "python-versions: "
+                f"{spelled_requirement(was.get('python-versions'))} → "
+                f"{spelled_requirement(is_now.get('python-versions'))}"
+            ),
+        )
+        if was.get("python-versions") != is_now.get("python-versions")
+        else ()
+    )
+    changes = []
+    for kind in ("dependencies", "extras"):
+        old, new = was.get(kind) or {}, is_now.get(kind) or {}
+        the = "extra " if kind == "extras" else ""
+        # Each is spelled as the lock spells it after, where it still does.
+        spelled_as = {canonical(key): key for key in [*old, *new]}
+        for name in sorted(spelled_as):
+            was_key = next((key for key in old if canonical(key) == name), None)
+            is_key = next((key for key in new if canonical(key) == name), None)
+            if meaning(old.get(was_key)) != meaning(new.get(is_key)):
+                changes.append(
+                    f"{the}{spelled_as[name]}: "
+                    f"{spelled_requirement(old.get(was_key))} → "
+                    f"{spelled_requirement(new.get(is_key))}"
+                )
+    return pythons + tuple(changes)
 
 
 def moved(before: str, after: str) -> dict:
@@ -107,17 +230,29 @@ def moved(before: str, after: str) -> dict:
 
     ``moved`` is ``(name, versions before, versions after)`` for a package
     both hold in other versions; ``added`` and ``removed`` are
-    ``(name, versions)`` for a package only one of them holds.
+    ``(name, versions)`` for a package only one of them holds; and
+    ``requirements`` is ``(name, what changed)`` for a package that moved
+    and took its own requirements with it -- which Pythons it asks for,
+    what it depends on, or what one of its extras brings -- one line for
+    each, for a table of versions alone cannot say it. A package whose
+    versions stood is neither moved nor asked, whatever else its block
+    says.
     """
-    old, new = versions(before), versions(after)
+    old, new = blocks(before), blocks(after)
+    between = sorted(
+        (name, set(old[name]), set(new[name]))
+        for name in old.keys() & new.keys()
+        if old[name].keys() != new[name].keys()
+    )
     return {
-        "moved": sorted(
-            (name, old[name], new[name])
-            for name in old.keys() & new.keys()
-            if old[name] != new[name]
+        "moved": between,
+        "added": sorted((name, set(new[name])) for name in new.keys() - old.keys()),
+        "removed": sorted((name, set(old[name])) for name in old.keys() - new.keys()),
+        "requirements": sorted(
+            (name, changes)
+            for name, _, _ in between
+            if (changes := requirement_changes(old[name], new[name]))
         ),
-        "added": sorted((name, new[name]) for name in new.keys() - old.keys()),
-        "removed": sorted((name, old[name]) for name in old.keys() - new.keys()),
     }
 
 
@@ -128,16 +263,22 @@ def counted(number: int, thing: str) -> str:
 
 
 def spelled(versions: set) -> str:
-    return ", ".join(sorted(versions))
+    """Return a package's versions, the lowest first."""
+    return ", ".join(sorted(versions, key=order))
 
 
 def summary(found: dict) -> str:
-    """Return one line of what moved: how many, of each kind."""
+    """Return what moved in a line: how many, of each kind, and of those
+    that moved how many took their own requirements with them."""
     words = ", ".join(
         f"{counted(len(found[kind]), 'package')} {kind}"
         for kind in ("moved", "added", "removed")
     )
-    return words[0].upper() + words[1:] + "."
+    line = words[0].upper() + words[1:] + "."
+    requirements = found.get("requirements") or []
+    if requirements:
+        line += f" {len(requirements)} of them with their own requirements changed."
+    return line
 
 
 def headline(found: dict) -> str:
@@ -150,7 +291,8 @@ def headline(found: dict) -> str:
 
 
 def table(found: dict) -> str:
-    """Return what moved as a table a pull request can show."""
+    """Return what moved as a table a pull request can show, and under it,
+    where there is any, how the moved packages' own requirements moved."""
     lines = ["| package | before | after |", "| --- | --- | --- |"]
     for name, old, new in found["moved"]:
         lines.append(f"| {name} | {spelled(old)} | {spelled(new)} |")
@@ -158,7 +300,29 @@ def table(found: dict) -> str:
         lines.append(f"| {name} | — | {spelled(new)} |")
     for name, old in found["removed"]:
         lines.append(f"| {name} | {spelled(old)} | — |")
+    if found.get("requirements"):
+        lines += [
+            "",
+            "| package | its own requirements, before → after |",
+            "| --- | --- |",
+        ]
+        lines += [
+            f"| {name} | {'; '.join(changes)} |"
+            for name, changes in found["requirements"]
+        ]
     return "\n".join(lines)
+
+
+def of_requirements(found: dict) -> str:
+    """Return the sentence the description adds when a moved package took
+    its own requirements with it; nothing when none did."""
+    requirements = found.get("requirements") or []
+    if not requirements:
+        return ""
+    return (
+        "\n\nA package's own requirements move with it: the second table says "
+        f"how, for {len(requirements)} of those that moved."
+    )
 
 
 def title(found: dict) -> str:
@@ -171,9 +335,9 @@ def body(found: dict, run_url: str, base: str, sha: str) -> str:
     return f"""\
 {summary(found)}
 
-Opened by the *Lock refresh* workflow ([the run]({run_url})) with its own token. Poetry resolved `poetry.lock` again from `pyproject.toml` as it stands on `{base}` (`{sha}`). Nothing else is changed here.
+Opened by the *Lock refresh* workflow ([the run]({run_url})) with its own token. Poetry resolved `poetry.lock` again from `pyproject.toml` as it stands on `{base}` (`{sha}`). No other file is changed.
 
-{table(found)}
+{table(found)}{of_requirements(found)}
 
 **Its CI waits for an approval.** GitHub starts no workflow for what a workflow's own token does, with one exception: a pull request it opens gets its runs in an approval-required state, and someone with write access starts them with *Approve workflows to run*, in the merge box. Until then the checks read *waiting*. When `build` is green, merge it as any other.
 

@@ -470,6 +470,87 @@ Amended 2026-11-29, later: the lock is resolved again once a month.
 
 [NOTE]
 ====
+Amended 2026-12-02, later: a refresh's table says when a moved package's
+own requirements moved with it.
+
+* *What an independent review of #106 found.* December's refresh listed
+  ten packages by version, and its description said that nothing else
+  was changed. The lock had also moved six lines of what four of the ten
+  require of their own: `boto3`'s floor on `botocore`; `narwhals`'s `dask`
+  extra, which gained a package; and the three OpenTelemetry packages'
+  exact pins on one another. All six followed from the bumps, and none
+  reaches this repository -- but `moved()` compared versions alone, so a
+  refresh could never have said it; and what it cannot say one month may
+  be what matters.
+* *So `moved()` reads each moved package's blocks*, its highest version
+  on each side, and returns what differs in what the package depends on
+  and in what its extras bring: one line for each requirement added,
+  changed or gone, with a table-valued requirement spelled as its table
+  says. The summary counts them, the table gains a second part that
+  lists them, the description says so -- and no longer says that nothing
+  else is changed. A package the lock did not hold is not asked: it has
+  no before. A package held twice is read at its highest version, which
+  is what an installation taking that version gets.
+* *Held by* `dq/tests/test_lock_refresh.py`: the lines themselves, for a
+  floor raised, a requirement gone, one added and an extra's list grown;
+  a table-valued requirement spelled with all its table says; a package
+  whose requirements stood, not named; one added, not named; one held
+  twice, read at its highest version; the summary, the table's second
+  part and the description, which no longer says that nothing else is
+  changed; and a resolved lock's own output. Twenty-one ways the account
+  could regress were put back one at a time, and each fails a test.
+* *Read on December's refresh* (`cc6451b` -> `8605def`): "10 packages
+  moved, 0 packages added, 0 packages removed. 4 of them with their own
+  requirements changed", and under it the six lines, by their four
+  packages.
+* *An independent review of this found one major.* The account joined a
+  list as if it held strings alone. This lock writes two requirements as
+  a list of tables, each for its own Python -- what `great-expectations`
+  requires of `numpy`, and of `pandas` -- and a moved package with one of
+  them changed raised. Reproduced, with `great-expectations` at its next
+  version and the floor of its `numpy` for 3.12 raised: `TypeError:
+  sequence item 0: expected str instance, dict found`. The resolving job
+  would have gone red, and no refresh would have opened that month; the
+  second chance would have raised the same way. So each table of such a
+  list is spelled as its table says, in parentheses -- a table carries
+  semicolons of its own.
+* *And four minors, each taken in.* A requirement was compared as the
+  lock spelled it, so a respelling drew a line. A name is read now as the
+  indexes spell it, and a list -- what an extra brings, the extras a
+  table asks, a requirement's tables -- in no order. A version and a
+  marker are compared as spelled still, and are said to be: two
+  spellings of one marker cannot be told one condition without a reading
+  of markers that this account does not make. The highest version was
+  taken by the numbers in its text; it is ordered now by the packaging
+  standard where that library is installed -- it is, beside Poetry, in
+  the job that resolves -- and by the numbers in its text where it is
+  not, for the job that proposes runs the runner's own Python and
+  installs nothing: there a pre-release reads as over the release of its
+  number, and an epoch is not read, which is said. The Pythons a moved
+  package asks for were not compared; they are in the account now, first
+  of its lines. And what the tests left unpinned is pinned: a package
+  whose versions stood is neither moved nor asked, whatever else its
+  block says; and the four packages of December's refresh, as the two
+  locks wrote them, are kept under `dq/tests/fixtures/refresh` and read
+  to the six lines the pull request listed.
+* *Held by*, since then: a list of tables, unchanged and changed;
+  December's four, as the locks wrote them; a list in another order; a
+  name respelled; a version and a marker respelled, each still a line;
+  what a table says, each alone; the Pythons a moved package asks for,
+  and said first; a package whose versions stood; the standard's ordering
+  of a version, and the numbers' without the library. Thirty-five ways
+  the account could regress -- a list of tables joined as strings, or
+  spelled without its parentheses; a name read as spelled, or spelled as
+  it was before; a list in its order; a table's version, extras, being
+  optional or markers not compared; the Pythons not compared, or said
+  after; a version ordered by its numbers with the library installed;
+  the versions of a package spelled in no order; a package whose versions
+  stood moved, or asked; and the ways named above them -- were put back
+  one at a time, and each fails a test.
+====
+
+[NOTE]
+====
 Amended 2026-12-01: a 404 that was not final, and a lane cancelled.
 
 * Run 46682999647, attempt 1 (PR #99, a commit of two documents), went
