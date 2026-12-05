@@ -188,14 +188,21 @@ def canonical(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
-def a_value(value) -> bool:
-    """Return whether a key of a table holds a value: an empty string, an
-    empty list or an empty table holds none, as a missing key holds none."""
-    return value is not None and value not in ("", [], {})
+#: What a table of a requirement means when it says nothing: no version, no
+#: extras, not optional, no marker, nothing else.
+NOTHING_SAID = (None, None, False, None, {})
+
+
+#: What a table means that says nothing: no version, no extras, not
+#: optional, no marker, nothing else. A table of that meaning, a list none
+#: of whose members means anything, and a value that is nothing or empty are
+#: each no value, as a requirement gone is.
+SAYS_NOTHING = (None, None, False, None, {})
 
 
 def meaning(requirement):
-    """Return what a requirement means, to tell a change from a respelling.
+    """Return what a requirement means, to tell a change from a respelling:
+    ``None`` for what holds no value.
 
     A name is read as the indexes spell it, and a list -- what an extra
     brings, a table's extras, a requirement's tables -- in no order. A
@@ -204,16 +211,17 @@ def meaning(requirement):
     cannot be told one condition without a reading of markers that this
     account does not make. The rest of a table is compared as it stands.
 
-    An empty value is no value, wherever it stands: asked first of every
-    reading, so alike of a table's version, its extras, its markers and
-    the rest, and of a requirement's own value, a string or a list of
-    tables. None is another meaning to a missing one, where each drew a
-    line that said nothing; a value against none still is.
+    What holds no value is no value, wherever it stands, and the question
+    is asked all the way down: of a table by whether any of its fields
+    holds one, of a list by whether any of its members does, of anything
+    else by its not being nothing or empty. So an empty marker, an empty
+    list of extras, an empty value in the rest of a table, a requirement's
+    own empty value, a table all of whose fields are empty and a list of
+    empty tables are each no value, and none is another meaning to a
+    missing one. A value against none still is; zero and false are values.
     """
-    if not a_value(requirement):
-        return None
     if isinstance(requirement, dict):
-        return (
+        said = (
             meaning(requirement.get("version")),
             meaning(requirement.get("extras")),
             bool(requirement.get("optional")),
@@ -224,9 +232,18 @@ def meaning(requirement):
                 if key not in READ and a_value(value)
             },
         )
+        return None if said == SAYS_NOTHING else said
     if isinstance(requirement, list):
-        return tuple(sorted((meaning(one) for one in requirement), key=repr))
-    return requirement
+        members = sorted((meaning(one) for one in requirement), key=repr)
+        return tuple(members) if any(a_value(one) for one in members) else None
+    return None if requirement is None or requirement == "" else requirement
+
+
+def a_value(value) -> bool:
+    """Return whether a value holds one: whether it means anything. Asked of
+    the rest of a table, so that a key holding a table or a list of empties
+    is read as holding nothing."""
+    return meaning(value) is not None
 
 
 def requirement_changes(before: dict, after: dict) -> tuple:
@@ -245,7 +262,7 @@ def requirement_changes(before: dict, after: dict) -> tuple:
                 f"{spelled_requirement(is_now.get('python-versions'))}"
             ),
         )
-        if was.get("python-versions") != is_now.get("python-versions")
+        if meaning(was.get("python-versions")) != meaning(is_now.get("python-versions"))
         else ()
     )
     changes = []
