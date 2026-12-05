@@ -21,6 +21,10 @@ import sys
 from pathlib import Path
 
 import pytest
+
+from dq.tests.conftest import skip_unless_deequ_rides
+
+skip_unless_deequ_rides()
 from py4j.java_gateway import JavaObject
 from pyhocon import ConfigFactory
 
@@ -122,7 +126,6 @@ def said(job):
 
 
 def test_a_job_that_ran_a_deequ_rule_with_an_assertion_ends_and_its_jvm_can_call_back():
-    pytest.importorskip("pydeequ")  # what the session fixture needs as well
     environment = dict(os.environ, PYSPARK_PYTHON=sys.executable)
     try:
         job = subprocess.run(

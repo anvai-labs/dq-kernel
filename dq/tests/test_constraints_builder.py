@@ -10,6 +10,10 @@ from pyspark.sql import SparkSession
 # from deequ_constraints_builder import DeequConstraintsBuilder
 
 import pytest
+
+from dq.tests.conftest import skip_unless_deequ_rides
+
+skip_unless_deequ_rides()
 from unittest.mock import MagicMock
 
 from dq.engine.deequ.deequ_constraints_builder import DeequConstraintsBuilder

@@ -87,6 +87,7 @@ def run_python(arguments, cwd, **extra_environment):
     )
 
 
+@pytest.mark.usefixtures("deequ")
 def test_the_generated_engine_is_green_as_generated(scratch):
     touched = scaffold(scratch, "soda")
     assert [path.relative_to(scratch).as_posix() for path in touched] == [

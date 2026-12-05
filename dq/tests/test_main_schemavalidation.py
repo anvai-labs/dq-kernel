@@ -9,6 +9,10 @@ the nullable variant of every scenario is now a parametrize axis
 """
 
 import pytest
+
+from dq.tests.conftest import skip_unless_deequ_rides
+
+skip_unless_deequ_rides()
 from pyhocon import ConfigFactory
 from pyspark.sql import DataFrame
 from pyspark.sql.functions import round as spark_round, to_date, to_timestamp

@@ -4,6 +4,10 @@
 from unittest.mock import MagicMock
 
 import pytest
+
+from dq.tests.conftest import skip_unless_deequ_rides
+
+skip_unless_deequ_rides()
 from pydeequ.checks import ConstrainableDataTypes
 
 from dq.engine.deequ.expression import (

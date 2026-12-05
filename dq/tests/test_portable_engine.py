@@ -107,6 +107,7 @@ def test_portable_engine_fails_closed_on_untranslatable_constraint(sample_frame)
         PortableEngine(config).apply(sample_frame)
 
 
+@pytest.mark.usefixtures("deequ")
 def test_portable_engine_matches_deequ_for_iscomplete(spark):
     """Differential: same isComplete rule through both execution paths."""
     from dq.engine.deequ.deequ_engine import DeequEngine

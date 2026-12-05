@@ -116,6 +116,7 @@ def test_engine_hands_artifacts_to_the_injected_sink(spark):
     assert stored_metrics, "engine artifacts reach the sink as rows"
 
 
+@pytest.mark.usefixtures("deequ")
 def test_deequ_engine_hands_artifacts_to_the_injected_sink(spark):
     from dq.engine.deequ.deequ_engine import DeequEngine
 
@@ -136,6 +137,7 @@ def test_deequ_engine_hands_artifacts_to_the_injected_sink(spark):
     assert_sink_received_both_artifacts(results, sink)
 
 
+@pytest.mark.usefixtures("deequ")
 def test_schemavalidation_engine_hands_artifacts_to_the_injected_sink(spark):
     from dq.engine.schemavalidation.schemavalidation_engine import (
         SchemavalidationEngine,
@@ -230,6 +232,7 @@ def test_framework_persists_through_the_sink_to_files(spark, tmp_path):
     assert verifications.count() >= 1
 
 
+@pytest.mark.usefixtures("deequ")
 def test_engine_persists_under_the_injected_run_key(spark):
     """One run key per run: dqts flows from the framework through _persist."""
     from dq.engine.deequ.deequ_engine import DeequEngine
@@ -248,6 +251,7 @@ def test_engine_persists_under_the_injected_run_key(spark):
     assert {key for _, key in sink.writes()} == {run_key}
 
 
+@pytest.mark.usefixtures("deequ")
 def test_engine_without_dqts_falls_back_to_epoch_key(spark):
     from dq.engine.deequ.deequ_engine import DeequEngine
 
@@ -266,6 +270,7 @@ def test_engine_without_dqts_falls_back_to_epoch_key(spark):
     assert keys.pop() >= before
 
 
+@pytest.mark.usefixtures("deequ")
 def test_deequ_sink_artifacts_keep_the_vendor_schema(spark):
     """Shape guard: deequ-family persistence stays raw pydeequ frames."""
     from dq.engine.deequ.deequ_engine import DeequEngine

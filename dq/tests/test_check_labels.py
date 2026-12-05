@@ -10,6 +10,10 @@ failed as soon as a sibling failed. These tests pin the fixes.
 """
 
 import pytest
+
+from dq.tests.conftest import skip_unless_deequ_rides
+
+skip_unless_deequ_rides()
 from py4j.protocol import Py4JJavaError
 from pyhocon import ConfigFactory
 

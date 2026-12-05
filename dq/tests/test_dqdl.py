@@ -4,6 +4,10 @@
 from pyhocon import ConfigFactory
 import pytest
 
+from dq.tests.conftest import skip_unless_deequ_rides
+
+skip_unless_deequ_rides()
+
 from dq.engine.dqdl.dqdl_engine import DqdlEngine
 from dq.exceptions import ConfigurationError
 from dq.exceptions import ValidationError

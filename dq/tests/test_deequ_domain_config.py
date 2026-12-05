@@ -2,6 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import pytest
+
+from dq.tests.conftest import skip_unless_deequ_rides
+
+skip_unless_deequ_rides()
 from unittest.mock import patch, MagicMock
 from pyspark.sql import SparkSession
 from pyhocon import ConfigFactory

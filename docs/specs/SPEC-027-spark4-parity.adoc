@@ -1,0 +1,227 @@
+= SPEC-027: The suite on Spark 4, read before it is supported
+:toc:
+:sectlinks.
+
+Status: In Progress +
+Date: 2026-12-02 +
+Driven by: ADR-002, ADR-010, ADR-011 +
+Milestone: M5 +
+Depends on: SPEC-009, SPEC-011 +
+
+== Purpose
+
+Spark 4 is to be supported at 1.0, and nothing in CI has ever read the
+suite on it. The pin is exact -- `pyspark = "3.5.10"` -- and the lanes
+install that and no other; so every claim the repository makes about its
+Spark path is a claim about Spark 3.5.
+
+*What exists* (PyPI, read on 2026-12-01). `pyspark` 4.0.0 to 4.3.0, of
+which 4.3.0 is the newest; `delta-spark` 4.4.1 requires
+`pyspark>=4.0.1,<=4.2.0`, and its 4.3 line `<=4.1.1`. The newest pair
+that exists is Spark 4.2.0 with Delta 4.4.1: Spark 4.3 has no Delta.
+`pydeequ` is 1.7.0, for Spark 3.5 alone, and the Deequ JAR under `lib/`
+is `2.0.21-spark-3.5`.
+
+*What was measured* on that pair, with pydeequ absent, on Python 3.12
+and Java 21: 3518 passed, 36 failed, 27 skipped, 16 errors, in four
+minutes. Of the 52 that did not pass, 37 are Deequ's absence -- sixteen
+test modules that cannot be imported without `pydeequ`, twenty tests in
+mixed modules that run Deequ or the schema-validation engine, and the
+engines listing, which says honestly that `pydeequ` is not installed.
+The other nine trace to five roots in the kernel:
+
+. The business-rules strategy for negative values compares every column
+  with zero, text columns included. Spark 3.5 gives null for text; Spark
+  4, where ANSI is the default, raises `NumberFormatException` on the cast.
+. Schema inference: where 3.5 inferred a schema, Spark 4 refuses to merge
+  the types first, so the kernel's own refusal of a shape-losing schema is
+  never reached.
+. The profiler: its watch on a row-taking call is not met on Spark 4,
+  and one aggregate comes back with no row.
+. The SQLAlchemy sink's two ways of reading a Spark frame store different
+  JSON text on Spark 4.
+. The CDF adapter: an error Delta 3.3 raises at scan time, Delta 4.4 does
+  not, so nothing is translated to remediation.
+
+*The first obstacle is in the suite, not in the kernel.* The session
+`spark` fixture of `dq/tests/conftest.py` is welded to Deequ: it imports
+`pydeequ` unconditionally, puts the Deequ and DQDL JARs on the session's
+class path, and excludes pydeequ's own coordinates. With pydeequ absent
+the fixture raises, and every test that uses a Spark session errors --
+344 of them, before any can say whether the kernel works.
+
+== In scope
+
+* The suite's session `spark` fixture: the one session, which needs no
+  Deequ; and a fixture `deequ` that hands it to the engines built on
+  Deequ, where Deequ rides in it.
+* Each of the five roots above: fixed so the kernel behaves as on Spark
+  3.5, or refused before data is read with the kernel's own error.
+* A lane in the public CI that reads the suite on Spark 4 in every pull
+  request, and blocks nothing.
+* The reading of that lane: which tests fail, which are known to, and
+  what makes the lane red.
+
+== Out of scope
+
+* Deequ on Spark 4. `pydeequ` and the Deequ JAR are for Spark 3.5; the
+  `deequ` extra stays what it is, and an engine built on Deequ refuses on
+  another Spark before data is read.
+* Making the lane required, and widening the pin. Both are the owner's
+  decision, on the evidence this spec gathers; until then the pin is
+  exact and the lane is advisory.
+* The pipeline-expectation compiler (SPEC-023), which waits on Spark 4.
+* Any change to what a plan means. The kernel's semantic versions stand
+  (ADR-010): Spark 4 is to answer the same plans the same way.
+* Making `dq-kernel` installable with Spark 4 -- classifiers, the
+  `requires-python` and Spark ranges of the wheel. That follows parity.
+
+== Contracts
+
+* *One session, and Deequ's place settled once.* A process has one JVM,
+  and its class path is settled when the JVM starts: so the suite has one
+  session. The fixture `spark` builds it from whatever PySpark is
+  installed, and whether Deequ and DQDL ride in it is settled there, once,
+  from what is installed -- `pydeequ` importable, and PySpark the release
+  Deequ's JAR is built for. A fixture `deequ` hands that session to a test
+  that runs an engine built on Deequ, and is skipped -- not failed, with
+  one reason -- where Deequ is not in it; and a test module that cannot be
+  imported without `pydeequ` skips itself first, with the same reason. No
+  test takes Deequ's presence from the environment: a test that needs
+  Deequ asks for the fixture by name.
+* *A kernel built on Spark refuses what that Spark cannot do, before data
+  is read.* The negative-values strategy compares a column with zero only
+  where the column is of a numeric type. The CDF adapter names the Delta
+  it reads where an error it translates does not come.
+* *The same answer on both Sparks.* The native Spark adapter and each
+  portable engine answer the shared fixtures of `dq/sdk/fixtures/`
+  alike on Spark 3.5.10 and on 4.2.0; where they do not, the engine
+  declares it in its capabilities rather than approximating.
+* *A lane that blocks nothing and hides nothing.* The public CI gains a
+  job that installs Spark 4.2.0 with Delta 4.4.1 and no `pydeequ`, on
+  Python 3.12 and Java 21, and runs the whole suite. No job needs it.
+  Its summary names each test that failed outside the known failures and
+  each known failure that passed, and either makes the job red -- a red
+  that blocks no merge, and is seen.
+* *Known failures are a list that only shrinks.* The tests Spark 4 fails
+  are kept in a file of the repository, each with the root it traces to.
+  A test is added to it only by amending this spec with what was measured.
+* *The lane's environment is resolved once.* It is not laid over an
+  environment built for another Spark: during the measurement, installing
+  Spark 4 over a Poetry-built environment overwrote a namespace package
+  and broke `databricks.sdk`. The lane resolves its own.
+
+[NOTE]
+====
+Amended 2026-12-05, as G1 was built: one session, not two. The contract
+above first asked for two sessions -- one without Deequ, one with -- and
+cannot be kept in one process: a JVM's class path is settled when it
+starts. So there is one session, and whether Deequ rides in it is asked
+once, of what is installed, when it is built.
+
+* *What was measured, before anything was changed.* On Spark 3.5.9 with
+  `pydeequ` not installed, the suite did not run: "Interrupted: 16 errors
+  during collection". In all sixteen the session fixture's own
+  `import pydeequ` was the first to fail. After the fixture alone was
+  mended, 344 tests would error before any could say whether the kernel
+  works on another Spark.
+* *Two ways of asking, and one reason.* A test that only runs an engine
+  built on Deequ asks for the `deequ` fixture; a module that cannot be
+  imported without `pydeequ` skips itself at its top, before the first
+  import that needs it. Both say the same thing, `DEEQU_ABSENT` in
+  `conftest.py`. Before this, three places skipped for Deequ in words of
+  their own.
+* *A module-level skip is for what cannot be imported, and for nothing
+  else.* The first cut of it chose modules by a mention of Deequ and put
+  it into forty-one, where sixteen needed it -- among them tests that
+  exist to run without `pydeequ`. Redone by what a module imports, and
+  held by a scan of the test files: a module that imports Deequ, or a
+  kernel module built on it, at its top skips itself first; none carries
+  the skip without such an import; no test skips for Deequ in words of
+  its own; and a test that refers to Deequ asks for the fixture.
+* *Asking a JVM for a class.* `java.lang.Class.forName` through py4j
+  refused a class the session was running with: it reads through py4j's
+  own loader, which holds none of a session's JARs. Asked of the loader a
+  thread of that JVM is given, it answers.
+* *What the first reading showed.* With `pydeequ` absent on Spark 3.5.9,
+  Python 3.12: 3696 passed, 65 skipped, nothing failed and nothing
+  errored. Of the 65: sixteen are the modules that skip themselves --
+  pytest counts a skipped module once, whatever it holds -- and
+  twenty-six are tests that asked for the fixture or for the package,
+  every one with the one reason; twelve want PostgreSQL; and eleven are
+  tests parametrized over engines, skipped by the rule that asks which
+  engine can run: `deequ needs ['pydeequ']`, `dqdl needs
+  ['pydeequ.dqdl']`, `the deequ engine needs its extra`, `deequ needs an
+  optional dependency`, `an extra must be installed for this to mean
+  anything`. That rule is one for every engine -- it says the same of DQX
+  where DQX is not installed -- so to hold those eleven to the one reason
+  would be to make a rule written for every engine special-case one. It
+  is kept, and the gate says so.
+* *And the suite runs whole on Spark 4.2.0.* With Delta 4.4.1 and no
+  `pydeequ`, on Java 21: 3680 passed, 65 skipped, 16 failed, in four
+  minutes and a quarter -- where the measurement this spec rests on had
+  sixteen modules that could not be imported and 344 tests erroring
+  before any could say whether the kernel works. No error is for Deequ's
+  absence. Two of the sixteen failures were in the fixture's own tests,
+  since mended; fourteen are the kernel's on Spark 4, and G3 is their
+  gate: five of the negative-values strategy's cast (its three tests and
+  the business-rules conformance's two), five of the profiler's, the
+  schema inference's, the sink's two readings, the CDF adapter's
+  scan-time error, and one refusal of the Spark-free runner's, still to
+  be read.
+====
+
+== Acceptance gates
+
+* G1 — The session fixture `spark` needs no Deequ: on Python 3.12 with the
+  lock's packages and `pydeequ` absent, the suite reports no error for
+  Deequ's absence, and each test that needs Deequ is skipped with one
+  reason. A test parametrized over engines, which asks which of them can
+  run, is skipped by that rule's own reason -- it names the engine and
+  what it needs -- and is not held to the one reason.
+* G2 — With `pydeequ` installed nothing changes: on Spark 3.5.10 the
+  public lanes count as before this spec, give or take the tests it adds,
+  and the Deequ session carries both JARs as it does today.
+* G3 — Each of the five roots is answered, and answered the same on
+  Spark 3.5.10 and 4.2.0; each has a test that fails on a Spark where it
+  is not.
+* G4 — The native Spark adapter and each portable engine answer the shared
+  fixtures alike on both Sparks, or declare in their capabilities what
+  they do not.
+* G5 — A lane reads the suite on Spark 4.2.0 with Delta 4.4.1 in every
+  pull request: in no job's `needs`, and its summary names what failed
+  and what passed that was known to fail.
+* G6 — The lane goes red on a failure outside the known failures and on a
+  known failure that passes, and on nothing else; each way it could lie
+  fails a test of its own.
+* G7 — Seen in GitHub: the lane's first run on a pull request, read -- its
+  figures, the known failures it names, and a merge it did not block.
+
+== Progress
+
+* [x] G1 — evidence: `dq/tests/test_deequ_fixture.py::test_without_pydeequ_the_session_needs_none_and_each_skip_says_why`,
+  `::test_a_module_that_cannot_be_imported_without_deequ_skips_itself_first`,
+  `::test_no_test_file_skips_for_deequ_in_words_of_its_own`,
+  `::test_a_test_that_reaches_deequ_asks_for_the_deequ_fixture`,
+  `::test_deequ_rides_along_is_asked_of_what_is_installed`,
+  `::test_the_question_imports_neither_library`
+  (read on the whole suite with `pydeequ` absent, 2026-12-05: Spark 3.5.9,
+  3696 passed, 65 skipped, nothing failed and nothing errored; Spark 4.2.0
+  with Delta 4.4.1, 3680 passed, 65 skipped, 16 failed -- two in the
+  fixture's own tests, since mended, and fourteen the kernel's, which G3
+  is for)
+* [x] G2 — evidence: `dq/tests/test_deequ_fixture.py::test_the_session_carries_deequ_exactly_where_it_rides`,
+  `::test_the_deequ_fixture_is_the_session_with_deequ_in_it`
+  (CI run 47491602950 green on PR #118, 2026-12-05: 3942 passed, 12 skipped,
+  5 xfailed on 3.12 and 3921, 21, 5 on 3.13 -- `main`'s 3925 and 3904 at the
+  merge base, `4426590`, run 47489941734, and seventeen more: fifteen of the
+  new file and the two the isolation contract adds for every test file; the
+  skips and the xfails the same. The Deequ session carries Deequ's JAR and
+  DQDL's in both lanes)
+* [ ] G3
+* [ ] G4
+* [ ] G5
+* [ ] G6
+* [ ] G7
+
+Links: ADR-002; ADR-010; ADR-011; SPEC-009; SPEC-011; SPEC-023.

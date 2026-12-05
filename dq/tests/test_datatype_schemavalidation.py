@@ -10,6 +10,10 @@ modes previously existed as separate, otherwise identical test bodies.
 from collections import namedtuple
 
 import pytest
+
+from dq.tests.conftest import skip_unless_deequ_rides
+
+skip_unless_deequ_rides()
 from pyspark.sql.functions import expr
 from pyspark.sql.types import (
     BooleanType,

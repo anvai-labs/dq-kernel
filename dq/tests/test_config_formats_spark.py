@@ -36,6 +36,7 @@ def run(reference, frame):
 
 
 @pytest.mark.parametrize("reference", TWINS, ids=lambda p: p.suffix)
+@pytest.mark.usefixtures("deequ")
 def test_each_format_runs_through_the_framework(reference, frame):
     results = run(str(reference), frame)
     # (1, "ann", 30), (2, "bob", 45), (2, None, -1): the id is never null,
@@ -67,6 +68,7 @@ def test_each_format_runs_through_the_framework(reference, frame):
     ]
 
 
+@pytest.mark.usefixtures("deequ")
 def test_the_three_formats_produce_identical_run_outcomes(frame):
     outcomes = []
     for reference in TWINS:
@@ -84,6 +86,7 @@ def test_the_three_formats_produce_identical_run_outcomes(frame):
     assert outcomes[0] == outcomes[1] == outcomes[2]
 
 
+@pytest.mark.usefixtures("deequ")
 def test_a_bare_relative_path_and_a_path_object_load(frame, monkeypatch):
     monkeypatch.chdir(REPOSITORY_ROOT)
     relative = run("examples/basic_deequ_validation.conf", frame)
@@ -148,6 +151,7 @@ dqframework {
 
 
 @pytest.mark.parametrize("fmt", ["conf", "yaml", "json"])
+@pytest.mark.usefixtures("deequ")
 def test_a_dataframe_is_found_by_a_logical_name_with_a_dot_in_it(frame, tmp_path, fmt):
     """pyhocon keeps a quoted key in quotes; the rule asks for the name as
     it was written."""

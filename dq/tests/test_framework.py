@@ -39,6 +39,7 @@ def framework_config():
     return config_file
 
 
+@pytest.mark.usefixtures("deequ")
 def test_framework_success(spark, sample_dataframe_with_success, framework_config):
     dqf = DQFramework(spark, framework_config, sample_dataframe_with_success)
     cum_metris = dqf.run()
@@ -47,6 +48,7 @@ def test_framework_success(spark, sample_dataframe_with_success, framework_confi
     assert_overall_success(cum_metris, "framework")
 
 
+@pytest.mark.usefixtures("deequ")
 def test_framework_failure(spark, sample_dataframe_with_failure, framework_config):
     dqf = DQFramework(spark, framework_config, sample_dataframe_with_failure)
     cum_metris = dqf.run()
