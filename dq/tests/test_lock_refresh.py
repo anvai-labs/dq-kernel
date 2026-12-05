@@ -734,6 +734,55 @@ def test_an_empty_marker_is_no_marker():
     )
 
 
+def test_an_empty_value_is_no_value_in_every_field():
+    """An empty list of extras, and an empty string, list or table in the
+    rest of a dependency's table, are no value: none draws a line against a
+    missing one, where each drew one that said nothing. A value against
+    none still does -- and zero and false are values."""
+    for empty in (
+        '{version = ">=1", extras = []}',
+        '{version = ">=1", note = ""}',
+        '{version = ">=1", more = {}}',
+        '{version = ">=1", more = []}',
+    ):
+        assert (
+            refresh.moved(
+                a_package("1.0", empty), a_package("1.1", '{version = ">=1"}')
+            )["requirements"]
+            == []
+        ), empty
+    for was, now, line in (
+        (
+            '{version = ">=1", extras = []}',
+            '{version = ">=1", extras = ["a"]}',
+            "x: >=1 → >=1 [a]",
+        ),
+        (
+            '{version = ">=1", count = 0}',
+            '{version = ">=1", count = 1}',
+            "x: >=1 count = 0 → >=1 count = 1",
+        ),
+        (
+            '{version = ">=1", flag = false}',
+            '{version = ">=1", flag = true}',
+            "x: >=1 flag = False → >=1 flag = True",
+        ),
+        (
+            '{version = ">=1", count = 0}',
+            '{version = ">=1"}',
+            "x: >=1 count = 0 → >=1",
+        ),
+        (
+            '{version = ">=1"}',
+            '{version = ">=1", flag = false}',
+            "x: >=1 → >=1 flag = False",
+        ),
+    ):
+        assert refresh.moved(a_package("1.0", was), a_package("1.1", now))[
+            "requirements"
+        ] == [("p", (line,))], was
+
+
 def test_a_version_the_standard_cannot_read_is_ordered_below_the_rest():
     """Where the packaging library is installed, a version it cannot read
     falls back on the numbers in its text, and is ordered below every
