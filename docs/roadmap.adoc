@@ -272,8 +272,8 @@ a command, or an observed CI run is not a gate.
 | SPEC-027
 | link:specs/SPEC-027-spark4-parity.adoc[The suite on Spark 4, read before it is supported]
 | M5
-| Accepted
-| 0/7
+| In Progress
+| 1/7
 | 
 
 |===
@@ -287,7 +287,7 @@ a command, or an observed CI run is not a gate.
 * M2: 4/4 specs verified; 20/20 acceptance gates met
 * M3: 3/4 specs verified; 17/22 acceptance gates met
 * M4: 4/4 specs verified; 27/27 acceptance gates met
-* M5: 1/4 specs verified; 3/17 acceptance gates met
+* M5: 1/4 specs verified; 4/17 acceptance gates met
 * Shipped: 3/3 specs verified; 7/7 acceptance gates met
 * No milestone: 0/1 specs verified; 0/3 acceptance gates met
 // roadmap:summary-end

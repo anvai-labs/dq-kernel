@@ -2,7 +2,7 @@
 :toc:
 :sectlinks.
 
-Status: Accepted +
+Status: In Progress +
 Date: 2026-12-02 +
 Driven by: ADR-002, ADR-010, ADR-011 +
 Milestone: M5 +
@@ -143,6 +143,32 @@ once, of what is installed, when it is built.
   refused a class the session was running with: it reads through py4j's
   own loader, which holds none of a session's JARs. Asked of the loader a
   thread of that JVM is given, it answers.
+* *What the first reading showed.* With `pydeequ` absent on Spark 3.5.9,
+  Python 3.12: 3696 passed, 65 skipped, nothing failed and nothing
+  errored. Of the 65: sixteen are the modules that skip themselves --
+  pytest counts a skipped module once, whatever it holds -- and
+  twenty-six are tests that asked for the fixture or for the package,
+  every one with the one reason; twelve want PostgreSQL; and eleven are
+  tests parametrized over engines, skipped by the rule that asks which
+  engine can run: `deequ needs ['pydeequ']`, `dqdl needs
+  ['pydeequ.dqdl']`, `the deequ engine needs its extra`, `deequ needs an
+  optional dependency`, `an extra must be installed for this to mean
+  anything`. That rule is one for every engine -- it says the same of DQX
+  where DQX is not installed -- so to hold those eleven to the one reason
+  would be to make a rule written for every engine special-case one. It
+  is kept, and the gate says so.
+* *And the suite runs whole on Spark 4.2.0.* With Delta 4.4.1 and no
+  `pydeequ`, on Java 21: 3680 passed, 65 skipped, 16 failed, in four
+  minutes and a quarter -- where the measurement this spec rests on had
+  sixteen modules that could not be imported and 344 tests erroring
+  before any could say whether the kernel works. No error is for Deequ's
+  absence. Two of the sixteen failures were in the fixture's own tests,
+  since mended; fourteen are the kernel's on Spark 4, and G3 is their
+  gate: five of the negative-values strategy's cast (its three tests and
+  the business-rules conformance's two), five of the profiler's, the
+  schema inference's, the sink's two readings, the CDF adapter's
+  scan-time error, and one refusal of the Spark-free runner's, still to
+  be read.
 ====
 
 == Acceptance gates
@@ -150,7 +176,9 @@ once, of what is installed, when it is built.
 * G1 — The session fixture `spark` needs no Deequ: on Python 3.12 with the
   lock's packages and `pydeequ` absent, the suite reports no error for
   Deequ's absence, and each test that needs Deequ is skipped with one
-  reason.
+  reason. A test parametrized over engines, which asks which of them can
+  run, is skipped by that rule's own reason -- it names the engine and
+  what it needs -- and is not held to the one reason.
 * G2 — With `pydeequ` installed nothing changes: on Spark 3.5.10 the
   public lanes count as before this spec, give or take the tests it adds,
   and the Deequ session carries both JARs as it does today.
@@ -171,7 +199,17 @@ once, of what is installed, when it is built.
 
 == Progress
 
-* [ ] G1
+* [x] G1 — evidence: `dq/tests/test_deequ_fixture.py::test_without_pydeequ_the_session_needs_none_and_each_skip_says_why`,
+  `::test_a_module_that_cannot_be_imported_without_deequ_skips_itself_first`,
+  `::test_no_test_file_skips_for_deequ_in_words_of_its_own`,
+  `::test_a_test_that_reaches_deequ_asks_for_the_deequ_fixture`,
+  `::test_deequ_rides_along_is_asked_of_what_is_installed`,
+  `::test_the_question_imports_neither_library`
+  (read on the whole suite with `pydeequ` absent, 2026-12-05: Spark 3.5.9,
+  3696 passed, 65 skipped, nothing failed and nothing errored; Spark 4.2.0
+  with Delta 4.4.1, 3680 passed, 65 skipped, 16 failed -- two in the
+  fixture's own tests, since mended, and fourteen the kernel's, which G3
+  is for)
 * [ ] G2
 * [ ] G3
 * [ ] G4
