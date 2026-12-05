@@ -384,6 +384,12 @@ def constraints(pyproject: dict) -> dict:
     }
 
 
+def of_the_standard(table: str) -> bool:
+    """Return whether ``table`` is one of the standard's: ``project``, or
+    one of its extras. The rest are Poetry's own."""
+    return table == "project" or table.startswith("extra:")
+
+
 def asked_by_pyproject(before: dict, after: dict, name: str) -> bool:
     """Return whether pyproject.toml asks for a package: in some table its
     entry differs, and is not gone there."""
@@ -495,20 +501,27 @@ def as_table(line: str) -> dict:
     return {"markers": str(marker)} if marker else {}
 
 
-def lives(entry, pythons: list) -> bool:
-    """Return whether an entry of pyproject.toml names a package for any of
+def lives(entry, pythons: list, standard: bool = False) -> bool:
+    """Return whether an entry of pyproject.toml -- of the standard's
+    tables, where ``standard`` is set -- names a package for any of
     ``pythons``: one whose marker holds for none of them is dead.
 
     An entry is Poetry's table; a text of Poetry's own, whose marker
     follows its first semicolon -- a range of Poetry's holds none, and a
-    URL there is a table's; or a list. A list is Poetry's tables, each
-    for its own Python, or the lines the standard's tables spell, each
-    read by the standard's reader (``as_table``). Every one of a list is
-    read before any is judged: one that cannot be read is said, whatever
-    the others say.
+    URL there is a table's; or a list. What a list holds is its table's
+    to say (``of_the_standard``): Poetry's own tables spell a requirement
+    several ways, each for its Python, as a list of tables -- or of
+    ranges, a shape its documentation does not describe and its reader
+    takes -- and the standard's tables spell lines, each read by the
+    standard's reader (``as_table``). Every one of a list is read before
+    any is judged: one that cannot be read is said, whatever the others
+    say.
     """
     if isinstance(entry, list):
-        tables = [one if isinstance(one, dict) else as_table(one) for one in entry]
+        tables = [
+            as_table(one) if standard and not isinstance(one, dict) else one
+            for one in entry
+        ]
         return any(lives(table, pythons) for table in tables)
     if isinstance(entry, dict):
         marker = entry.get("markers")
@@ -655,7 +668,7 @@ def lowered(before: tuple, after: tuple, accounted: list | None = None) -> list:
         # goes with it.
         asked = asked_by_pyproject(old_constraints, new_constraints, name)
         named = any(
-            key[1] == name and lives(entry, the_pythons)
+            key[1] == name and lives(entry, the_pythons, of_the_standard(key[0]))
             for key, entry in new_constraints.items()
         )
         if name not in new_blocks:

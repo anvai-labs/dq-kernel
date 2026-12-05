@@ -1329,10 +1329,44 @@ def test_every_line_of_a_list_is_read_before_any_is_judged():
     pythons = ["3.12", "3.13"]
     for entry in ([live, "c>=1;"], ["c>=1;", live], [dead, "c>=1;"]):
         with pytest.raises(check.Unreadable, match="the standard cannot read: 'c>=1;'"):
-            check.lives(entry, pythons)
-    assert check.lives([dead, live], pythons)
-    assert check.lives([live, dead], pythons)
-    assert not check.lives([dead, 'c>=1 ; python_version == "3.14"'], pythons)
+            check.lives(entry, pythons, standard=True)
+    assert check.lives([dead, live], pythons, standard=True)
+    assert check.lives([live, dead], pythons, standard=True)
+    assert not check.lives(
+        [dead, 'c>=1 ; python_version == "3.14"'], pythons, standard=True
+    )
+
+
+def test_a_list_of_poetry_s_own_ranges_is_read_as_ranges(tmp_path):
+    """Poetry's reader takes a requirement spelled several ways as a list
+    of bare ranges too, though its documentation does not describe it: two
+    constraints, with no marker. Read by the table each list comes from,
+    they are ranges of Poetry's; read as lines of the standard's, the gate
+    could not read a lock that had not changed. A range of Poetry's names
+    every Python of the range."""
+    bare = PYPROJECT.replace(
+        'sqlalchemy = { version = ">=2.0,<2.2", optional = true }\n',
+        'sqlalchemy = { version = ">=2.0,<2.2", optional = true }\n'
+        'w = [">=1", ">=2"]\n',
+    )
+    assert bare != PYPROJECT, "the edit happened"
+    assert (
+        lowered(
+            tmp_path,
+            base=WITH_W,
+            head=WITH_W,
+            pyproject=bare,
+            head_pyproject=bare,
+        )
+        == []
+    )
+    assert lowered(
+        tmp_path,
+        base=WITH_W,
+        head=THE_BASE,
+        pyproject=bare,
+        head_pyproject=bare,
+    ) == [("w", "gone, while still named by pyproject.toml")]
 
 
 def test_a_withdrawal_in_one_group_is_no_withdrawal_while_another_requirer_stands(
@@ -1388,8 +1422,8 @@ def test_a_requirement_spelled_as_text_with_a_dead_marker_is_dead():
     assert check.lives("p>=1", ["3.13"])
     assert check.lives("p>=1; python_version == '3.13'", ["3.13"])
     assert not check.lives("p>=1; python_version == '3.12'", ["3.13"])
-    assert not check.lives(["p>=1; python_version == '3.12'"], ["3.13"])
-    assert check.lives(["p>=1; python_version == '3.12'"], ["3.12", "3.13"])
+    assert not check.lives(["p>=1; python_version == '3.12'"], ["3.13"], True)
+    assert check.lives(["p>=1; python_version == '3.12'"], ["3.12", "3.13"], True)
     assert not check.lives(
         {"version": ">=1", "markers": 'python_version == "3.12"'}, ["3.13"]
     )
