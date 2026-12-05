@@ -1239,6 +1239,26 @@ def test_the_link_check_is_told_that_a_signing_identity_is_not_a_link():
         assert not any(pattern.search(link) for pattern in patterns), link
 
 
+#: A requirement of the standard's tables, taken from a URL that holds a
+#: semicolon. The lock gate's note names it to say what the gate made of
+#: it; the link check read it as plain text and went red on it (SPEC-009).
+AN_EXAMPLE = "https://host/p;q=1"
+THE_GATE_S_NOTE = (
+    REPOSITORY_ROOT / "docs" / "specs" / "SPEC-009-trustworthy-ci-gates.adoc"
+)
+
+
+def test_the_link_check_is_told_that_an_example_is_not_a_link():
+    """`host` is no host. The note's example must match a pattern in
+    `lychee.toml` -- and must still be in the note, or the pattern stands
+    for nothing. What is a link is not let through by it."""
+    assert f"`c @ {AN_EXAMPLE}`" in THE_GATE_S_NOTE.read_text(encoding="utf-8")
+    patterns = link_check_excludes()
+    assert any(pattern.search(AN_EXAMPLE) for pattern in patterns)
+    for link in ARE_LINKS:
+        assert not any(pattern.search(link) for pattern in patterns), link
+
+
 @pytest.mark.parametrize("lane", ["ci.yml", "owner-private-ci.yml"])
 def test_both_lanes_run_the_link_check_where_it_reads_its_configuration(lane):
     """`lychee.toml` is found because the checker is run from the root of
