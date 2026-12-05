@@ -564,13 +564,24 @@ own requirements moved with it.
   highest version, as everything in that table is, so what its lower
   version asks for is not said; and a block that spells one requirement
   two ways is read by its first spelling.
+* *A ninth review found the class of it in another field, and it is
+  closed as a class.* An empty marker had been made no marker; an empty
+  list of extras was still another meaning, and drew a line that said
+  nothing, and so did an empty value in the rest of a table against a
+  key gone. Now an empty value is no value, in every field of a
+  dependency's table: an empty marker, an empty list of extras, and in
+  the rest an empty string, list or table. None draws a line against a
+  missing one, and a value against none still does.
 * *Held by*, since then: a table's other key changed; an empty marker; a
   version the standard cannot read, below the rest and raising nowhere; a
-  version written twice. Forty-one ways -- with these six, the rest of a
-  table not compared or not said, an empty marker read as another
-  meaning, a version that cannot read ordered above the rest or raising,
-  and a version written twice read by the former -- were put back one at
-  a time, and each fails a test.
+  version written twice; an empty value in each field. Forty-five ways
+  -- with these ten, the rest of a table not compared or not said, an
+  empty marker read as another meaning, a version that cannot read
+  ordered above the rest or raising, a version written twice read by the
+  former, an empty list of extras read as another meaning, an empty
+  value in the rest of a table read as a value, every key of a table
+  read as holding nothing, and zero read as no value -- were put back
+  one at a time, and each fails a test.
 ====
 
 [NOTE]
