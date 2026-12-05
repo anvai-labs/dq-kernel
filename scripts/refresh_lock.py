@@ -73,6 +73,10 @@ except (
 
 LOCK = Path("poetry.lock")
 
+#: What a dependency's table is read by, and said with. Any other key of
+#: it is compared too, and said as it stands.
+READ = ("version", "extras", "optional", "markers")
+
 #: The exit codes, as the workflow's steps read them: there is something to
 #: do; there is not; it could not be done, or told; the command cannot be read.
 RESOLVED, NOTHING, FAILED, USAGE = 0, 3, 1, 2
@@ -103,7 +107,11 @@ def run(argv, capture=False):
 
 
 def blocks(text: str) -> dict:
-    """Return each locked package's blocks, by name: ``{version: block}``."""
+    """Return each locked package's blocks, by name: ``{version: block}``.
+
+    A lock holds each of a package's versions once. Written twice, as
+    Poetry does not write it, the latter is the one read.
+    """
     locked = {}
     for package in tomllib.loads(text)["package"]:
         locked.setdefault(package["name"], {})[package["version"]] = package
@@ -121,14 +129,16 @@ def order(version: str) -> tuple:
     By the packaging standard where its library is installed -- beside
     Poetry, in the job that resolves -- and else by the numbers in the
     version's text: there ``2.10.0`` is over ``2.9.0``, but a pre-release
-    is over the release of its number, and an epoch is not read.
+    is over the release of its number, and an epoch is not read. A
+    version the standard cannot read is ordered below every one it can,
+    by the numbers in its text: it raises nowhere.
     """
     if Version is not None:
         try:
-            return (0, Version(version))
+            return (1, Version(version))
         except InvalidVersion:
             pass
-    return (1, [int(n) for n in re.findall(r"\d+", version)])
+    return (0, [int(n) for n in re.findall(r"\d+", version)])
 
 
 def newest(found: dict) -> dict:
@@ -154,6 +164,8 @@ def spelled_requirement(requirement) -> str:
             said += ", optional"
         if requirement.get("markers"):
             said += f" ; {requirement['markers']}"
+        for key in sorted(set(requirement) - set(READ)):
+            said += f" {key} = {requirement[key]}"
         return said
     if isinstance(requirement, list):
         return ", ".join(
@@ -173,18 +185,20 @@ def meaning(requirement):
     """Return what a requirement means, to tell a change from a respelling.
 
     A name is read as the indexes spell it, and a list -- what an extra
-    brings, a table's extras, a requirement's tables -- in no order. A
-    version and a marker are read as they are spelled, so each respelling
-    of one draws a line, truthful as spelled: two spellings of a marker
-    cannot be told one condition without a reading of markers that this
-    account does not make.
+    brings, a table's extras, a requirement's tables -- in no order; an
+    empty marker is no marker. A version and a marker are read as they are
+    spelled, so each respelling of one draws a line, truthful as spelled:
+    two spellings of a marker cannot be told one condition without a
+    reading of markers that this account does not make. The rest of a
+    table is compared as it stands.
     """
     if isinstance(requirement, dict):
         return (
             requirement.get("version"),
             meaning(requirement.get("extras")),
             bool(requirement.get("optional")),
-            requirement.get("markers"),
+            requirement.get("markers") or None,
+            {key: value for key, value in requirement.items() if key not in READ},
         )
     if isinstance(requirement, list):
         return tuple(sorted((meaning(one) for one in requirement), key=repr))
@@ -194,7 +208,10 @@ def meaning(requirement):
 def requirement_changes(before: dict, after: dict) -> tuple:
     """Return how a package's own requirements differ, its highest version
     to its highest: a line for each one added, changed or gone -- which
-    Pythons it asks for, what it depends on, and what its extras bring."""
+    Pythons that version asks for, what it depends on, and what its extras
+    bring. So the Pythons a lower version asks for are not said; and a
+    block that spells one requirement two ways, as Poetry does not write
+    it, is read by its first spelling."""
     was, is_now = newest(before), newest(after)
     pythons = (
         (
