@@ -8,10 +8,16 @@
 # lychee reads an AsciiDoc file as plain text, so a command block does not
 # hide them. Everything else that looks like a link is still checked.
 #
+# An example is not a link either. SPEC-009's note on the lock gate names
+# a requirement that a pyproject.toml may hold, taken from a URL that holds
+# a semicolon: `c @ https://host/p;q=1`. `host` is no host at all, and read
+# as plain text it failed the check, as a signing identity had.
+#
 # `dq/tests/test_check_release.py` holds this file to the documentation: a
 # value the documented commands name must match a pattern here. The patterns
 # are written with what that test's engine and `lychee`'s read alike.
 exclude = [
   "^https://token\\.actions\\.githubusercontent\\.com/?$",
   "^https://github\\.com/[^/]+/[^/]+/\\.github/workflows/\\S+@",
+  "^https://host/\\S*$",
 ]
