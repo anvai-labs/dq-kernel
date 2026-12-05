@@ -376,6 +376,26 @@ The pinned actions, read at the commits the workflow names:
 
 [NOTE]
 ====
+Amended 2026-12-02: the pin is `actions/attest` v4.2.2.
+
+PR #100, Dependabot's, moved the workflow's pin from v4.2.1 (`508db95…`)
+to v4.2.2 (`1e69f48…`), the commit the upstream tag names. Between the two
+are three commits, each a bump of a dependency of the action's bundle --
+`@sigstore/oci` 0.7.1 to 0.7.2, `ip-address` 10.2.0 to 10.4.0, and
+`brace-expansion` in each of the six copies its lock holds -- touching
+four files: two under `dist/` and the two package files. `action.yml` is
+the same blob at both tags, and `release.yml` hands the action
+`subject-path` alone. An independent adversarial review read as much
+before the pull request was merged. The Release pre-flight skips its main
+job on Dependabot's pull requests, so the version was first exercised by
+the Release run on `main` after the merge, 46810109776, on `625e604`: its
+job *Build, attest, sign and check* passed -- the SBOM built, provenance
+attested for the wheel, the sdist and the SBOM, each signed, and each
+checked -- and the publishing jobs, on a push without a tag, were skipped.
+====
+
+[NOTE]
+====
 The pipeline's first real runs: 46250150703 and 46250163681, on pull request
 #88, each in about two minutes and a half.
 

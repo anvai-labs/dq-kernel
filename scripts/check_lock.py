@@ -64,6 +64,7 @@ from pathlib import Path
 
 try:
     from packaging.markers import Marker, default_environment
+    from packaging.requirements import InvalidRequirement, Requirement
     from packaging.specifiers import InvalidSpecifier, SpecifierSet
     from packaging.version import InvalidVersion, Version
 except ImportError:  # it is beside pytest and black; a test stands in for its absence
@@ -383,6 +384,12 @@ def constraints(pyproject: dict) -> dict:
     }
 
 
+def of_the_standard(table: str) -> bool:
+    """Return whether ``table`` is one of the standard's: ``project``, or
+    one of its extras. The rest are Poetry's own."""
+    return table == "project" or table.startswith("extra:")
+
+
 def asked_by_pyproject(before: dict, after: dict, name: str) -> bool:
     """Return whether pyproject.toml asks for a package: in some table its
     entry differs, and is not gone there."""
@@ -472,15 +479,55 @@ def withdrawn_there(before: dict, after: dict, name: str, python: str) -> set:
     }
 
 
-def lives(entry, pythons: list) -> bool:
-    """Return whether an entry of pyproject.toml names a package for any of
-    ``pythons``: one whose marker holds for none of them is dead."""
+def as_table(line: str) -> dict:
+    """Return a line of the standard's tables as a table: its marker, or none.
+
+    ``[project]`` spells a requirement as the packaging standard does, and
+    the standard's own reader says where its marker starts. The line's
+    first semicolon is not it: a URL may hold one -- ``p @ https://host/p;q=1``
+    is a requirement with no marker, and read at its first semicolon it
+    had the marker ``q=1``, which raised. A line the reader cannot read is
+    ``Unreadable``; and it is the stricter of the two readers: Poetry
+    reads ``p >= 1.0.*``, and the standard's refuses it under packaging
+    26.4. Loud, and spelled ``>=1.0`` it is the same line.
+    """
+    try:
+        marker = Requirement(str(line)).marker
+    except InvalidRequirement as refused:
+        raise Unreadable(
+            f"pyproject.toml spells a requirement the standard cannot read: "
+            f"{str(line)!r}: {refused}"
+        ) from refused
+    return {"markers": str(marker)} if marker else {}
+
+
+def lives(entry, pythons: list, standard: bool = False) -> bool:
+    """Return whether an entry of pyproject.toml -- of the standard's
+    tables, where ``standard`` is set -- names a package for any of
+    ``pythons``: one whose marker holds for none of them is dead.
+
+    An entry is Poetry's table; a text of Poetry's own, whose marker
+    follows its first semicolon -- a range of Poetry's holds none, and a
+    URL there is a table's; or a list. What a list holds is its table's
+    to say (``of_the_standard``): Poetry's own tables spell a requirement
+    several ways, each for its Python, as a list of tables -- or of
+    ranges, a shape its documentation does not describe and its reader
+    takes -- and the standard's tables spell lines, each read by the
+    standard's reader (``as_table``). Every one of a list is read before
+    any is judged: one that cannot be read is said, whatever the others
+    say.
+    """
+    if isinstance(entry, list):
+        tables = [
+            as_table(one) if standard and not isinstance(one, dict) else one
+            for one in entry
+        ]
+        return any(lives(table, pythons) for table in tables)
     if isinstance(entry, dict):
         marker = entry.get("markers")
-        return not marker or any(holds(marker, python) for python in pythons)
-    if isinstance(entry, list):
-        return any(lives(one, pythons) for one in entry)
-    marker = str(entry).split(";", 1)[1].strip() if ";" in str(entry) else None
+    else:
+        text = str(entry)
+        marker = text.split(";", 1)[1].strip() if ";" in text else None
     return not marker or any(holds(marker, python) for python in pythons)
 
 
@@ -621,7 +668,7 @@ def lowered(before: tuple, after: tuple, accounted: list | None = None) -> list:
         # goes with it.
         asked = asked_by_pyproject(old_constraints, new_constraints, name)
         named = any(
-            key[1] == name and lives(entry, the_pythons)
+            key[1] == name and lives(entry, the_pythons, of_the_standard(key[0]))
             for key, entry in new_constraints.items()
         )
         if name not in new_blocks:
