@@ -147,7 +147,9 @@ def test_without_pydeequ_the_session_needs_none_and_each_skip_says_why():
     )
     said = job.stdout[-4000:] + job.stderr[-4000:]
     assert job.returncode == 0, said
-    assert "1 passed, 2 skipped in" in said, said
+    # However many warnings that Spark prints, one test passed and two
+    # were skipped.
+    assert re.search(r"1 passed, 2 skipped(, \d+ warnings?)? in ", said), said
     # Two skips, and the one reason on each: the module's, said where the
     # helper raises it, and the fixture's, said at the test it skipped.
     skips = [line for line in said.splitlines() if line.startswith("SKIPPED")]
@@ -205,9 +207,10 @@ def test_deequ_rides_along_is_asked_of_what_is_installed(
 
 
 def test_the_question_imports_neither_library(monkeypatch):
-    """Asked without importing: a finder that fails the process if either
-    name is so much as looked up stands before the rest, and the question is
-    still answered."""
+    """Asked without importing: an import of either name fails the process,
+    and the question is still answered. PySpark's release is asked first,
+    from the metadata; ``pydeequ`` is not looked up where that release is
+    not the one Deequ's JAR is built for."""
     looked, importing_before = [], builtins.__import__
 
     def importing(name, *args, **keywords):
@@ -221,8 +224,12 @@ def test_the_question_imports_neither_library(monkeypatch):
         "find_spec",
         lambda name: looked.append(name) or "a spec",
     )
+    monkeypatch.setattr(conftest, "version", lambda name: "3.5.9")
     assert conftest.deequ_rides_along() is True
     assert looked == ["pydeequ"]
+    monkeypatch.setattr(conftest, "version", lambda name: "4.2.0")
+    assert conftest.deequ_rides_along() is False
+    assert looked == ["pydeequ"], "pydeequ was not looked up again"
 
 
 # ------------------------------------------------- what the test files import
