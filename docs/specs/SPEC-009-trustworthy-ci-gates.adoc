@@ -827,7 +827,7 @@ lowers a package.
   as no lock Poetry wrote; the repository's lock as it
   stands, read against itself and collapsed package by package; and
   the step as the workflow holds it, run in a real repository against a
-  real remote. Ninety-eight ways the reading and the step could regress --
+  real remote. A hundred ways the reading and the step could regress --
   the change's own statement of its Pythons read before pyproject's; a
   lock for fewer Pythons reading; a minor named by its first patch alone;
   a marker naming a machine, or an implementation, read for the runner's
@@ -842,17 +842,18 @@ lowers a package.
   a loss anywhere said as everywhere's, and where Python and group are
   paired, the group unsaid; a line of the standard's tables split at its
   first semicolon, its marker unread or read from its own text, a line
-  the standard cannot read read as unmarked, a table of Poetry's in a
-  list read as a line, a list read by its first alone, judged before
-  every line of it is read, or read as needing all -- were put back one
-  at a time, eighty-six of the script and twelve of the workflow, and
-  each fails a test. Three
-  things building it found, each now a test: the excuse written for a
-  withdrawn requirement was first written too wide; a block held for
-  every group contributed no group to the comparison, so a change could
-  narrow a package to fewer groups unremarked; and the accounted lines
-  were kept one per version and Python, so a loss excused for one reason
-  and then another told only the first.
+  the standard cannot read read as unmarked; a list read as the
+  standard's whatever table it is from, or as Poetry's, a range of
+  Poetry's in a list read as a line, a list read by its first alone,
+  judged before every line of it is read, or read as needing all -- were
+  put back one at a time, eighty-eight of the script and twelve of the
+  workflow, and each fails a test. Three things building it found, each
+  now a test: the excuse written for a withdrawn requirement was first
+  written too wide; a block held for every group contributed no group to
+  the comparison, so a change could narrow a package to fewer groups
+  unremarked; and the accounted lines were kept one per version and
+  Python, so a loss excused for one reason and then another told only the
+  first.
 * *Read on the real locks:* the gate refuses the lock that says it is
   for fewer Pythons than pyproject asks for while carrying Dependabot's
   collapse; the rewrite with `pandas` bumped beside it; the `2.1.9`
@@ -892,6 +893,24 @@ lowers a package.
   reader refuses, which is true one way only: Poetry reads `p >= 1.0.*`,
   and packaging 26.4 does not. There the gate's exit 2 is loud, and
   spelled `>=1.0` it is the same line.
+* *A seventh review, of that, found the two fixes still guessing.* Each
+  of a list was told by what it held: a table for Poetry's, a line for
+  the standard's. But Poetry's reader takes a list of bare ranges too --
+  `w = [">=1", ">=2"]`, two constraints without markers, a shape its
+  documentation does not describe -- and read as lines of the standard's
+  they made a lock that had not changed exit 2 again. Measured, with
+  Poetry 2.5.2 reading the two ranges and the gate refusing the first. So
+  a list is read by the table it comes from, which `constraints()` has
+  always known: Poetry's own tables spell ranges and tables, and the
+  standard's tables spell lines. Nothing in a list is told by its shape.
+* *And the lane went red on this note itself.* The example the fifth
+  review's fix is about, `c @ https://host/p;q=1`, is a link to the check
+  of the documentation's links, which reads an AsciiDoc file as plain
+  text: run 46926538095 failed at that step alone -- "Connection failed",
+  four attempts -- and `build` with it. The lesson this spec records of a
+  signing identity, met again on an example. `lychee.toml` is told that
+  an example is not a link either, and a test holds the pattern to the
+  note.
 * *Seen in GitHub.* PR #109's own runs, green in every job: 46814577918 on
   the first reading, 46819832715 on the second, 46825278170 on the third,
   46912223152 on the fourth and 46918282263 on the fifth (`40783c8`, the
