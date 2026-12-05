@@ -470,6 +470,87 @@ Amended 2026-11-29, later: the lock is resolved again once a month.
 
 [NOTE]
 ====
+Amended 2026-12-02, later: a refresh's table says when a moved package's
+own requirements moved with it.
+
+* *What an independent review of #106 found.* December's refresh listed
+  ten packages by version, and its description said that nothing else
+  was changed. The lock had also moved six lines of what four of the ten
+  require of their own: `boto3`'s floor on `botocore`; `narwhals`'s `dask`
+  extra, which gained a package; and the three OpenTelemetry packages'
+  exact pins on one another. All six followed from the bumps, and none
+  reaches this repository -- but `moved()` compared versions alone, so a
+  refresh could never have said it; and what it cannot say one month may
+  be what matters.
+* *So `moved()` reads each moved package's blocks*, its highest version
+  on each side, and returns what differs in what the package depends on
+  and in what its extras bring: one line for each requirement added,
+  changed or gone, with a table-valued requirement spelled as its table
+  says. The summary counts them, the table gains a second part that
+  lists them, the description says so -- and no longer says that nothing
+  else is changed. A package the lock did not hold is not asked: it has
+  no before. A package held twice is read at its highest version, which
+  is what an installation taking that version gets.
+* *Held by* `dq/tests/test_lock_refresh.py`: the lines themselves, for a
+  floor raised, a requirement gone, one added and an extra's list grown;
+  a table-valued requirement spelled with all its table says; a package
+  whose requirements stood, not named; one added, not named; one held
+  twice, read at its highest version; the summary, the table's second
+  part and the description, which no longer says that nothing else is
+  changed; and a resolved lock's own output. Twenty-one ways the account
+  could regress were put back one at a time, and each fails a test.
+* *Read on December's refresh* (`cc6451b` -> `8605def`): "10 packages
+  moved, 0 packages added, 0 packages removed. 4 of them with their own
+  requirements changed", and under it the six lines, by their four
+  packages.
+* *An independent review of this found one major.* The account joined a
+  list as if it held strings alone. This lock writes two requirements as
+  a list of tables, each for its own Python -- what `great-expectations`
+  requires of `numpy`, and of `pandas` -- and a moved package with one of
+  them changed raised. Reproduced, with `great-expectations` at its next
+  version and the floor of its `numpy` for 3.12 raised: `TypeError:
+  sequence item 0: expected str instance, dict found`. The resolving job
+  would have gone red, and no refresh would have opened that month; the
+  second chance would have raised the same way. So each table of such a
+  list is spelled as its table says, in parentheses -- a table carries
+  semicolons of its own.
+* *And four minors, each taken in.* A requirement was compared as the
+  lock spelled it, so a respelling drew a line. A name is read now as the
+  indexes spell it, and a list -- what an extra brings, the extras a
+  table asks, a requirement's tables -- in no order. A version and a
+  marker are compared as spelled still, and are said to be: two
+  spellings of one marker cannot be told one condition without a reading
+  of markers that this account does not make. The highest version was
+  taken by the numbers in its text; it is ordered now by the packaging
+  standard where that library is installed -- it is, beside Poetry, in
+  the job that resolves -- and by the numbers in its text where it is
+  not, for the job that proposes runs the runner's own Python and
+  installs nothing: there a pre-release reads as over the release of its
+  number, and an epoch is not read, which is said. The Pythons a moved
+  package asks for were not compared; they are in the account now, first
+  of its lines. And what the tests left unpinned is pinned: a package
+  whose versions stood is neither moved nor asked, whatever else its
+  block says; and the four packages of December's refresh, as the two
+  locks wrote them, are kept under `dq/tests/fixtures/refresh` and read
+  to the six lines the pull request listed.
+* *Held by*, since then: a list of tables, unchanged and changed;
+  December's four, as the locks wrote them; a list in another order; a
+  name respelled; a version and a marker respelled, each still a line;
+  what a table says, each alone; the Pythons a moved package asks for,
+  and said first; a package whose versions stood; the standard's ordering
+  of a version, and the numbers' without the library. Thirty-five ways
+  the account could regress -- a list of tables joined as strings, or
+  spelled without its parentheses; a name read as spelled, or spelled as
+  it was before; a list in its order; a table's version, extras, being
+  optional or markers not compared; the Pythons not compared, or said
+  after; a version ordered by its numbers with the library installed;
+  the versions of a package spelled in no order; a package whose versions
+  stood moved, or asked; and the ways named above them -- were put back
+  one at a time, and each fails a test.
+====
+
+[NOTE]
+====
 Amended 2026-12-01: a 404 that was not final, and a lane cancelled.
 
 * Run 46682999647, attempt 1 (PR #99, a commit of two documents), went
@@ -660,6 +741,192 @@ Amended 2026-12-01, at night: the month's refresh has a second chance.
   after its time, no run of the workflow had the `schedule` event, and
   the workflow read `active`. Of the week's scheduled events, one came
   13 h late and one, so far as the day could show, not at all.
+====
+
+[NOTE]
+====
+Amended 2026-12-02: a green lane says nothing about a lock that quietly
+lowers a package.
+
+* *What happened.* Three of Dependabot's pull requests, #101, #102 and
+  #103, each for one package, were green in every lane, and each was
+  more than its title said. By `git diff --numstat`, #101 changed 15
+  lines of `poetry.lock` for 129 removed, where one package's bump is
+  about five; #102 14 for 128; #103 15 for 129. In each, besides the
+  package named, the lock had lost its `sqlalchemy 2.1.9` entry -- the
+  release Python 3.13 is given, where DQX is not installed and nothing
+  pins below 2.1 -- and its header read Poetry 2.5.1. The lanes were
+  green because they tested what the lock gave them. Read from the
+  runs' own logs: `main` installs `sqlalchemy (2.1.9)` in the lane on
+  3.13 and in the lint job, and each of the three installed `(2.0.58)`
+  in all three.
+* *Why nothing saw it.* `poetry check --lock` compares pyproject's hash
+  alone. Measured on the collapsed lock with Poetry 2.5.2: it exits 0;
+  `poetry lock` rewrites the file and keeps the collapse -- 114
+  packages, the one sqlalchemy; `poetry update --lock sqlalchemy`
+  restores the other, 115. Neither the check nor the everyday command
+  says a word.
+* *The cause is in Dependabot's procedure* (read by an independent
+  reviewer in its source, and reproduced by it). Before updating a
+  package, Dependabot freezes every other dependency at the *first*
+  lock record of that name; and this lock holds `sqlalchemy` twice on
+  purpose -- `pyproject.toml` says so: an installation with every extra
+  resolves a 2.0 release, and one with only the `sqlalchemy` extra a
+  2.1 release. So every pull request Dependabot opens for a Python
+  package here carries the collapse while the lock holds a package in
+  two versions, and after one lands the rest stand on the collapsed
+  lock.
+* *So the lock is held to the branch's.* In the public lane's lint job,
+  on a pull request, `scripts/check_lock.py` reads the two files on
+  both sides -- the branch's from what the checkout fetched, the
+  change's from the tree -- and resolves nothing. What it refuses is
+  said, and fails the job, and `build` with it.
+* *A first reading compared sets of versions,* and refused each of
+  Dependabot's three by name. An independent adversarial review of it
+  found two ways through, both reproduced afterwards on `main`'s own
+  lock with that reading:
+** *A requirer answering too readily.* It excused a package's loss when
+   any package that requires it gained a version, and it read an extra
+   as a requirement. So Dependabot's rewrite passed whenever the same
+   change also bumped `pandas`, `polars`, `great-expectations`,
+   `duckdb-engine`, `packageurl-python` or `databricks-labs-dqx` -- and
+   it had refused #101, #102 and #103 only because `databricks-sdk`,
+   `pyspark` and `diff-cover` happen not to require `sqlalchemy`.
+** *Markers unread.* It read a block's version and not what the block
+   is marked for. With the `sqlalchemy 2.1.9` block kept and its
+   markers moved to a Python nothing runs, Python 3.13 was handed
+   2.0.58 while the set of versions stood: it passed. (Widening the
+   surviving block's markers is half of what Dependabot does; a tool
+   that kept both blocks and shadowed one is a line from it.)
+* *So the reading is of what each Python is locked at.* For each Python
+  the project supports, minor by minor, and each group of the lock, a
+  package is locked at the versions whose block is marked for that
+  Python and that group -- by its markers and by its own
+  `python-versions`. A version may not be lost there, gone with nothing
+  at or above it left; and a package may not be gone from the lock
+  while something still requires it. Either is the change's doing only
+  if the change asked:
+** by the package's own entry in `pyproject.toml` changing -- an entry
+   removed asks for nothing;
+** or, for one version, by a package that requires it -- one that was
+   itself updated -- having changed what it requires of it to something
+   that version does not satisfy, on that Python.
+  A Python the change's range no longer names is compared no more: what
+  only it was given goes with it. An extra never requires: an extra
+  nobody enables installs nothing. A package never answers for itself.
+  And what cannot be read -- a requirement, a marker, a version --
+  excuses nothing: the loss is refused.
+* *A second independent review found the change still choosing what is
+  compared.* The Pythons read were taken from the change's own lock --
+  its `[metadata] python-versions`, a line the content hash does not
+  cover. Narrowed to `>=3.12,<3.13` in a lock carrying Dependabot's
+  whole collapse, 3.13 was compared no more and the gate passed it;
+  `poetry check --lock` exits 0 on that lock, and an install on Python
+  3.13 takes 2.0.58. The same family as the two before it: a requirer, a
+  block, and now a Python, each chosen by the change.
+* *So the range is pyproject's,* which the step before holds the lock's
+  hash to. The lock's own statement is read only where pyproject names
+  none, and a lock whose statement names fewer Pythons than pyproject
+  asks for is refused: no lock Poetry wrote from it. With that, what
+  the same review found the reading refusing or letting pass at its
+  edges, each now read as Poetry writes it. A minor is named by a range
+  when any patch of it is. A requirement stated as a list of tables is
+  read as each of them -- this lock holds two. One stated in a block
+  marked for a Python holds only there. A marker naming a platform is
+  read for Linux, macOS and Windows, on four machine spellings, and not
+  for the runner's alone. Poetry's `^0`, `^0.0` and `~1` are read as Poetry
+  reads them. A dependency moved between pyproject's tables asks. And a
+  version that nothing requires on a Python any more may go there,
+  where pyproject does not name the package. When a loss is a
+  requirer's own doing, the gate says which requirer and with what
+  requirement -- for it takes the lock's word for it, and the monthly
+  resolve is what shows a requirement that lies.
+* *A third independent review found no major* -- every attack of the two
+  before it refused or excused as this says, on the real lock and in the
+  real runs, and no change refused that lowers nothing unasked -- and
+  minors at the edges, each taken in. PEP 440's `~=` had been taken for
+  Poetry's `~` and read as no range, so such a requirement could never
+  account for a loss (latent: this lock spells none). The excuse for a
+  withdrawn requirement was silent where the other names its requirer,
+  and says now whose requirement stopped holding. Nor may a package leave
+  the lock while pyproject.toml still names it, for a Python the range
+  names: a lock without it would not install. (An entry whose marker holds
+  for none of them is dead, and is no naming.) A marker naming an
+  implementation is read for CPython and for PyPy. And the machine is
+  read as four spellings over three systems -- not, as a line above said
+  at first, two machines. And where a version is lost from one group on
+  one Python and from another on another, the message says the pairs,
+  where it had said only "gone". One thing stays as it is, and is said
+  here: a minor is tried at its first patch and at a high one, so a
+  block capped below the patch the runner itself runs is read as held --
+  compared, never passed over.
+* *A fourth review, of the changes made for the third, found two of them
+  refusing legitimate refreshes* -- the one failure that has no bypass.
+  A requirement had been scoped by the groups of the block stating it.
+  But Poetry resolves a package's blocks once, for every group the
+  package is held for, so a cap set in a package held for the dev group
+  alone bounds what the main group reads. Read that way, the gate refused
+  for `main` a lowering that it accounted for in `dev`, by the same
+  requirer: a dev-only package here capping `sqlalchemy` below 2.1. And
+  "an extra brings it" had been read from every package's own extras, on
+  a claim this note made and this lock refutes -- that every lane installs
+  every extra. The lanes install the project's extras; nine packages that
+  `sqlalchemy`'s own extras name are not in the lock at all. Read that
+  way, the gate would have refused `greenlet` leaving a lock in which
+  nothing hard requires it. Both were reproduced on `main`'s lock in
+  both shapes before the change. Both clauses are back to the third
+  reading's, which the third review found clean: a requirement holds for
+  a Python by the markers of the block that states it and of its own,
+  and not by the block's groups; a package's own extras never bring it.
+  What the fourth reading added that is sound stays: `~=` by the
+  standard; the withdrawal named; PyPy; the message's pairs; and a
+  package pyproject still names kept in the lock.
+* *Two things are said here rather than read otherwise:* a marker naming
+  the runner's own release or version is read as the runner's, for no
+  lane installs a block gated on another's; and a patch is tried at its
+  first and at a high one.
+* *Held by* `dq/tests/test_check_lock.py`: the rule on locks written for
+  each way of asking and each way of lowering, Python by Python, and
+  for each form Poetry writes a requirement or a marker in; an excerpt
+  of the repository's lock and of what Dependabot made of it, kept
+  under `dq/tests/fixtures/dependabot` as the two were written, and
+  refused again with each of the six packages that reach `sqlalchemy`
+  in that lock bumped beside it; a lock written for the test that
+  narrows its own statement of its Pythons around that change, refused
+  as no lock Poetry wrote; the repository's lock as it
+  stands, read against itself and collapsed package by package; and
+  the step as the workflow holds it, run in a real repository against a
+  real remote. Ninety ways the reading and the step could regress -- the
+  change's own statement of its Pythons read before pyproject's; a lock
+  for fewer Pythons reading; a minor named by its first patch alone; a
+  marker naming a machine, or an implementation, read for the runner's
+  alone; a block's groups forgotten, and a block of every group read as
+  main's alone; a requirement scoped by its block forgotten, by its own
+  marker unread, and one that holds for every Python; a list of tables
+  read by its first; the standard's `~=` taken for Poetry's `~`; a
+  requirement that did not change accounting for a loss, one that still
+  holds read as withdrawn, and the withdrawn named wrongly; an entry
+  pyproject marks for no Python of the range read as alive; a package
+  pyproject names read as unnamed, or gone unremarked while it is named;
+  a loss anywhere said as everywhere's, and where Python and group are
+  paired, the group unsaid -- were put back one at a time, seventy-eight
+  of the script and twelve of the workflow, and each fails a test. Three
+  things building it found, each now a test: the excuse written for a
+  withdrawn requirement was first written too wide; a block held for
+  every group contributed no group to the comparison, so a change could
+  narrow a package to fewer groups unremarked; and the accounted lines
+  were kept one per version and Python, so a loss excused for one reason
+  and then another told only the first.
+* *Read on the real locks:* the gate refuses the lock that says it is
+  for fewer Pythons than pyproject asks for while carrying Dependabot's
+  collapse; the rewrite with `pandas` bumped beside it; the `2.1.9`
+  block shadowed by its own markers; and each of Dependabot's three --
+  `sqlalchemy -- 2.1.9 is gone for Python 3.13, and 2.0.58 left`. It
+  passes #106 and #108, and the two shapes the fourth review found the
+  reading before this one refusing, both built on `main`'s lock: a
+  dev-only package updated and capping `sqlalchemy` below 2.1, and a
+  package nothing hard requires leaving the lock while another's extra
+  names it.
 ====
 
 Links: ADR-009; ADR-012; SPEC-008; SPEC-003.
