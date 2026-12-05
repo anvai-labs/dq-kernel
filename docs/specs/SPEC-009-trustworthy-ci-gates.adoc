@@ -582,21 +582,34 @@ own requirements moved with it.
   gone red, and no refresh would have opened. The rule is one now, at
   the top of `meaning()`: what holds no value is no value, wherever it
   stands; and an `extras` that is not a list is spelled as it stands.
+* *An eleventh review found the sentence wider than its rule,* and it is
+  the rule that was made wider. *What holds no value is no value,
+  wherever it stands* was asked of a table by its being exactly empty,
+  not by whether any of its fields held a value: a table all of whose
+  fields were empty, a list holding only empty tables, and the block's
+  own Pythons written empty, each still drew a line that said nothing.
+  The rule is asked all the way down now -- a table by any of its
+  fields, a list by any of its members, a block's Pythons as a table's
+  version -- and one meaning it had held all along, `optional = false`
+  against a missing `optional`, is pinned. No lock holds any of these
+  shapes; they are closed that the sentence may say what is true.
 * *Held by*, since then: a table's other key changed; an empty marker;
   a version the standard cannot read, below the rest and raising
-  nowhere; a version written twice; an empty value in each field, and
-  wherever it stands; an `extras` that is no list of strings.
-  Fifty ways -- with these fifteen, the rest of a table not
-  compared or not said, an empty marker read as another meaning, a
-  version that cannot read ordered above the rest or raising, a version
-  written twice read by the former, an empty list of extras read as
-  another meaning, an empty value in the rest of a table read as a
-  value, every key of a table read as holding nothing, zero read as no
-  value, a dependency's own empty value read as a value, an empty
-  version read as a version, an `extras` that is no list of strings
-  left to raise, such an `extras` read as a list, and an empty marker
-  spelled on a line -- were put back one at a time, and each fails a
-  test.
+  nowhere; a version written twice; an empty value in each field,
+  wherever it stands, and in a container; an `extras` that is no list
+  of strings; `optional = false` against none. Fifty-four ways -- with
+  these nineteen, the rest of a table not compared or not said, an empty
+  marker read as another meaning, a version that cannot read ordered
+  above the rest or raising, a version written twice read by the
+  former, an empty list of extras read as another meaning, an empty
+  value in the rest of a table read as a value, every key of a table
+  read as holding nothing, zero read as no value, a dependency's own
+  empty value read as a value, an empty version read as a version, an
+  `extras` that is no list of strings left to raise, such an `extras`
+  read as a list, an empty marker spelled on a line, a table of empty
+  fields read as a table, a list of empty tables read as a list, a
+  block's Pythons compared as spelled, and `optional = false` read as
+  written -- were put back one at a time, and each fails a test.
 ====
 
 [NOTE]

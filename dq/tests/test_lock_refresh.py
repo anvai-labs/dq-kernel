@@ -816,10 +816,10 @@ def test_an_extras_that_is_no_list_of_strings_is_spelled_as_it_stands():
     """A table's ``extras`` that is not a list of strings raised -- since the
     account was first written, and no test had a shape like it: in the
     resolving job it would go red, and no refresh would open. It is spelled
-    as it stands."""
+    as it stands, each member with its own spelling; a list holding only
+    empties is no value, as any other list of empties is."""
     was = a_package("1.0", '{version = ">=1"}')
     for shape, said in (
-        ("[[]]", "[[]]"),
         ("[1]", "[1]"),
         ("1", "extras = 1"),
         ('"ab"', "extras = 'ab'"),
@@ -828,6 +828,61 @@ def test_an_extras_that_is_no_list_of_strings_is_spelled_as_it_stands():
         assert refresh.moved(was, now)["requirements"] == [
             ("p", (f"x: >=1 → >=1 {said}",))
         ], shape
+    of_empties = a_package("1.1", '{version = ">=1", extras = [[]]}')
+    assert refresh.moved(was, of_empties)["requirements"] == []
+    assert refresh.spelled_requirement({"version": ">=1", "extras": [[]]}) == ">=1 [[]]"
+
+
+def test_what_holds_no_value_is_no_value_all_the_way_down():
+    """The rule was asked of a table by its being exactly empty, not by
+    whether any of its fields held a value: a table all of whose fields
+    were empty, a list holding only empty tables, and the block's own
+    Pythons written empty each still drew a line that said nothing. Asked
+    all the way down, none does; and ``optional = false`` against a missing
+    ``optional`` was always one meaning, and is pinned here."""
+    gone = '[[package]]\nname = "p"\nversion = "1.1"\npython-versions = ">=3.12"\n'
+
+    def block(version, table, pythons=">=3.12"):
+        pythons = "" if pythons is None else f'python-versions = "{pythons}"\n'
+        return (
+            f'[[package]]\nname = "p"\nversion = "{version}"\n{pythons}'
+            f"[package.dependencies]\nx = {table}\n"
+        )
+
+    for said_nothing in ('{version = ""}', "{}", "[{}]", "[{}, {}]"):
+        for was, now in ((said_nothing, None), (None, said_nothing)):
+            before = block("1.0", said_nothing) if was else gone
+            after = block("1.1", said_nothing) if now else gone
+            assert refresh.moved(before, after)["requirements"] == [], (was, now)
+    assert (
+        refresh.moved(
+            block("1.0", '{version = "", extras = [], markers = ""}'),
+            block("1.1", "{}"),
+        )["requirements"]
+        == []
+    )
+    assert refresh.moved(block("1.0", "[{}]"), block("1.1", "[]"))["requirements"] == []
+    # The block's own Pythons, written empty, are none.
+    assert (
+        refresh.moved(
+            block("1.0", '"x"', pythons=None), block("1.1", '"x"', pythons="")
+        )["requirements"]
+        == []
+    )
+    assert refresh.moved(
+        block("1.0", '"x"', pythons=None), block("1.1", '"x"', pythons=">=3.9")
+    )["requirements"] == [("p", ("python-versions: — → >=3.9",))]
+    # Zero and false are values, a table's and a block's.
+    assert refresh.moved(block("1.0", "{version = 0}"), gone)["requirements"] == [
+        ("p", ("x: 0 → —",))
+    ]
+    assert (
+        refresh.moved(
+            block("1.0", '{version = ">=1", optional = false}'),
+            block("1.1", '{version = ">=1"}'),
+        )["requirements"]
+        == []
+    )
 
 
 def test_a_version_the_standard_cannot_read_is_ordered_below_the_rest():
