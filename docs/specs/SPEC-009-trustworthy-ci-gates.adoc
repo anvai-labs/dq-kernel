@@ -572,16 +572,31 @@ own requirements moved with it.
   dependency's table: an empty marker, an empty list of extras, and in
   the rest an empty string, list or table. None draws a line against a
   missing one, and a value against none still does.
-* *Held by*, since then: a table's other key changed; an empty marker; a
-  version the standard cannot read, below the rest and raising nowhere; a
-  version written twice; an empty value in each field. Forty-five ways
-  -- with these ten, the rest of a table not compared or not said, an
-  empty marker read as another meaning, a version that cannot read
-  ordered above the rest or raising, a version written twice read by the
-  former, an empty list of extras read as another meaning, an empty
-  value in the rest of a table read as a value, every key of a table
-  read as holding nothing, and zero read as no value -- were put back
-  one at a time, and each fails a test.
+* *A tenth review found the class not closed, and a crash older than
+  any of this.* Three empties of the kind outside a dependency's table
+  still drew a line that said nothing: a requirement's own value
+  spelled empty against the requirement gone, an empty version against
+  none, and an extra's list written empty against the extra gone. And a
+  table's `extras` that is not a list of strings raised -- since the
+  account was first written -- so in the resolving job it would have
+  gone red, and no refresh would have opened. The rule is one now, at
+  the top of `meaning()`: what holds no value is no value, wherever it
+  stands; and an `extras` that is not a list is spelled as it stands.
+* *Held by*, since then: a table's other key changed; an empty marker;
+  a version the standard cannot read, below the rest and raising
+  nowhere; a version written twice; an empty value in each field, and
+  wherever it stands; an `extras` that is no list of strings.
+  Fifty ways -- with these fifteen, the rest of a table not
+  compared or not said, an empty marker read as another meaning, a
+  version that cannot read ordered above the rest or raising, a version
+  written twice read by the former, an empty list of extras read as
+  another meaning, an empty value in the rest of a table read as a
+  value, every key of a table read as holding nothing, zero read as no
+  value, a dependency's own empty value read as a value, an empty
+  version read as a version, an `extras` that is no list of strings
+  left to raise, such an `extras` read as a list, and an empty marker
+  spelled on a line -- were put back one at a time, and each fails a
+  test.
 ====
 
 [NOTE]
