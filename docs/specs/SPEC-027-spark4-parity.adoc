@@ -210,7 +210,14 @@ once, of what is installed, when it is built.
   with Delta 4.4.1, 3680 passed, 65 skipped, 16 failed -- two in the
   fixture's own tests, since mended, and fourteen the kernel's, which G3
   is for)
-* [ ] G2
+* [x] G2 — evidence: `dq/tests/test_deequ_fixture.py::test_the_session_carries_deequ_exactly_where_it_rides`,
+  `::test_the_deequ_fixture_is_the_session_with_deequ_in_it`
+  (CI run 47491602950 green on PR #118, 2026-12-05: 3942 passed, 12 skipped,
+  5 xfailed on 3.12 and 3921, 21, 5 on 3.13 -- `main`'s 3925 and 3904 at the
+  merge base, `4426590`, run 47489941734, and seventeen more: fifteen of the
+  new file and the two the isolation contract adds for every test file; the
+  skips and the xfails the same. The Deequ session carries Deequ's JAR and
+  DQDL's in both lanes)
 * [ ] G3
 * [ ] G4
 * [ ] G5
