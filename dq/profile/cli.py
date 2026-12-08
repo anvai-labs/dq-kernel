@@ -159,7 +159,11 @@ def _frame(session, path: Path):
 SAID_AT_MOST = 600
 
 #: A Spark error class, as Spark states one: ``[PATH_NOT_FOUND]``.
-_STATED = re.compile(r"\[[A-Z][A-Z0-9_]*\] ")
+#: How Spark states a failure: by its class, in brackets, and a space.
+#: Spark 3 writes ``[CANNOT_READ_FILE_FOOTER]``; Spark 4 the family's name
+#: before the class, ``[FAILED_READ_FILE.CANNOT_READ_FILE_FOOTER]``. A list
+#: of numbers in brackets is no class: the first character is a letter.
+_STATED = re.compile(r"\[[A-Z][A-Z0-9_]*(?:\.[A-Z][A-Z0-9_]*)*\] ")
 
 
 def _said(error: BaseException) -> str:

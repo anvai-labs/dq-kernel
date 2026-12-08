@@ -119,18 +119,28 @@ def test_an_empty_frame_and_an_all_null_column_have_nothing_to_bound(spark, tmp_
 # --------------------------------------------------------------------- G2
 
 
-def watch_the_driver(monkeypatch) -> list:
+def frame_class(spark):
+    """Return the class a Spark frame of this session really has.
+
+    On Spark 3.5 it is ``pyspark.sql.DataFrame``. On Spark 4 that name is a
+    facade: a frame's own class is another, a subclass of the facade is
+    discarded when it is made, and a patch laid on the facade is seen by no
+    frame -- measured: a watch on it recorded nothing while rows came to
+    the driver. A watch is laid on the class the frames have.
+    """
+    return type(spark.range(1))
+
+
+def watch_the_driver(monkeypatch, spark) -> list:
     """Intercept every way a DataFrame reaches the driver; record what came.
 
     Each call is recorded as ``(the method, the frame's columns, how many
     rows came)``.
     """
-    from pyspark.sql import DataFrame
-
     seen = []
 
     def guarding(method):
-        original = getattr(DataFrame, method)
+        original = getattr(frame_class(spark), method)
 
         def guarded(self, *arguments, **options):
             result = original(self, *arguments, **options)
@@ -147,7 +157,7 @@ def watch_the_driver(monkeypatch) -> list:
         return guarded
 
     for method in ("collect", "take", "head", "first", "toPandas", "toLocalIterator"):
-        monkeypatch.setattr(DataFrame, method, guarding(method))
+        monkeypatch.setattr(frame_class(spark), method, guarding(method))
     return seen
 
 
@@ -159,7 +169,7 @@ def test_profiling_a_wide_table_brings_one_row_to_the_driver_and_no_column_of_th
     path = parquet_of(wide_table(columns=60, rows=4000), tmp_path)
     frame = spark.read.parquet(str(path))
     assert "sentinel" in frame.columns  # the control: it is a column of the table
-    seen = watch_the_driver(monkeypatch)
+    seen = watch_the_driver(monkeypatch, spark)
 
     profile = spark_profiler.profile_frame(frame, "wide")
 
@@ -172,7 +182,7 @@ def test_profiling_a_wide_table_brings_one_row_to_the_driver_and_no_column_of_th
 
 def test_the_watch_sees_a_raw_row_when_one_is_taken(spark, monkeypatch):
     """The control: the test above is not vacuous."""
-    seen = watch_the_driver(monkeypatch)
+    seen = watch_the_driver(monkeypatch, spark)
     spark.range(5).collect()
     assert seen == [("collect", ("id",), 5)]
 
@@ -180,11 +190,11 @@ def test_the_watch_sees_a_raw_row_when_one_is_taken(spark, monkeypatch):
 def test_a_frame_whose_aggregate_came_back_as_more_than_one_row_is_refused(
     spark, tmp_path, monkeypatch
 ):
-    from pyspark.sql import DataFrame
-
     frame = spark.read.parquet(str(parquet_of(FIXTURE, tmp_path)))
     aggregate = frame.agg({"id": "max"}).union(frame.agg({"id": "min"}))
-    monkeypatch.setattr(DataFrame, "collect", lambda self: [object(), object()])
+    monkeypatch.setattr(
+        frame_class(spark), "collect", lambda self: [object(), object()]
+    )
     with pytest.raises(ConfigurationError, match="collected 2 rows, not one"):
         spark_profiler.profile_frame(aggregate, "o")
 
@@ -408,7 +418,7 @@ def test_a_frame_that_names_a_column_twice_is_refused_before_anything_is_measure
     spark, monkeypatch
 ):
     frame = spark.createDataFrame([(1, 2, 3)], "id int, x int, id int")
-    seen = watch_the_driver(monkeypatch)
+    seen = watch_the_driver(monkeypatch, spark)
     with pytest.raises(ConfigurationError, match=r"names a column twice: \['id'\]"):
         spark_profiler.profile_frame(frame, "t")
     assert seen == []
@@ -422,16 +432,17 @@ def test_an_exact_count_never_copies_a_row_once_per_column(
     count on every copy: measured, 8.5 seconds for 60 columns of 20,000
     rows, and no answer in five minutes for 240. The profiler's plan has
     none of it, at any width; the control shows the test can see one."""
-    from pyspark.sql import DataFrame, functions as F
+    from pyspark.sql import functions as F
 
     plans = []
-    collecting = DataFrame.collect
+    the_class = frame_class(spark)
+    collecting = the_class.collect
 
     def collected(self):
         plans.append(str(self._jdf.queryExecution().executedPlan()))
         return collecting(self)
 
-    monkeypatch.setattr(DataFrame, "collect", collected)
+    monkeypatch.setattr(the_class, "collect", collected)
     frame = spark.read.parquet(
         str(parquet_of(wide_table(columns=8, rows=50), tmp_path))
     )
@@ -549,10 +560,12 @@ def test_data_spark_cannot_read_is_the_profiler_s_refusal(spark, tmp_path):
     with pytest.raises(ConfigurationError) as refused:
         cli.profile_file(corrupt, "orders", "spark")
     said = str(refused.value)
-    assert said.startswith(
-        "dataset 'orders' could not be read with Spark: [CANNOT_READ_FILE_FOOTER] "
-        "Could not read footer"
-    )
+    lead = "dataset 'orders' could not be read with Spark: "
+    # Spark's own words, by the class it states the failure in -- its own
+    # on each Spark: [CANNOT_READ_FILE_FOOTER] on 3.5, and on 4
+    # [FAILED_READ_FILE.CANNOT_READ_FILE_FOOTER], under its family's name.
+    assert said.startswith(lead + "[")
+    assert said[len(lead) + 1 :].split("] ", 1)[0].endswith("CANNOT_READ_FILE_FOOTER")
     assert "\tat " not in said and len(said) <= 700  # bounded: no stack trace
 
 

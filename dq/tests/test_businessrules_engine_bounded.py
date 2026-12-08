@@ -524,6 +524,36 @@ def test_negative_values_constraint_reports_failing_and_non_numeric_columns(spar
     ), "string columns cannot hold negative values and count as passing"
 
 
+def test_negative_values_compares_only_the_columns_that_can_hold_a_number(spark):
+    """Every column was compared with zero, where the check is of the numeric
+    ones. On Spark 3.5.9 too that raised ``DATATYPE_MISMATCH`` for a boolean
+    and for a date, so the check could not run on a table holding either; and
+    on Spark 4, where ANSI is the default, a string raised too. Each column
+    still has its row, and one that cannot hold a number counts as passing
+    (SPEC-027, G3)."""
+    from datetime import date
+    from decimal import Decimal
+
+    config = ConfigFactory.parse_string("""
+        sync { checks = [ {
+            constraint_name = "Negative_values"
+            constraint = "WideTablesNegativeValuesCheck"
+            source = "timeSeries"
+            level = "Warning"
+        } ] }
+        """).get("sync", {})
+    frame = spark.createDataFrame(
+        [(1, -5, Decimal("-2"), True, date(1930, 1, 1), "text")],
+        "i int, n int, d decimal(5,2), flag boolean, day date, label string",
+    )
+    by_instance = summaries_by_instance(BusinessrulesEngine(config).apply(frame))
+    assert by_instance["WideTablesNegativeValuesCheck for n "]["success"] is False
+    assert by_instance["WideTablesNegativeValuesCheck for d "]["success"] is False
+    for column in ("i", "flag", "day", "label"):
+        passed = by_instance[f"WideTablesNegativeValuesCheck for {column} "]
+        assert passed["success"] is True, column
+
+
 pytestmark = pytest.mark.spark
 
 

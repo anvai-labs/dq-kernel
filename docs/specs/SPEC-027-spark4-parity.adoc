@@ -91,8 +91,13 @@ the fixture raises, and every test that uses a Spark session errors --
   Deequ asks for the fixture by name.
 * *A kernel built on Spark refuses what that Spark cannot do, before data
   is read.* The negative-values strategy compares a column with zero only
-  where the column is of a numeric type. The CDF adapter names the Delta
-  it reads where an error it translates does not come.
+  where the column is of a numeric type. The CDF adapter refuses, in the
+  kernel's words, what either Delta says of a change feed it cannot give
+  and of a starting version after the table's last; and it asks for a
+  feed by the table's name, never by a path. (Amended 2026-12-05 as G3
+  was built: the clause first asked the adapter to name the Delta it
+  reads where an error it translates does not come -- and measured, the
+  errors come on both.)
 * *The same answer on both Sparks.* The native Spark adapter and each
   portable engine answer the shared fixtures of `dq/sdk/fixtures/`
   alike on Spark 3.5.10 and on 4.2.0; where they do not, the engine
@@ -166,10 +171,119 @@ once, of what is installed, when it is built.
   since mended; fourteen are the kernel's on Spark 4, and G3 is their
   gate: five of the negative-values strategy's cast (its three tests and
   the business-rules conformance's two), five of the profiler's, the
-  schema inference's, the sink's two readings, the CDF adapter's
-  scan-time error, and one refusal of the Spark-free runner's, still to
-  be read.
+  schema inference's, the sink's two readings, and the CDF adapter's stand-in;
+  and one that was none of the kernel's: the Spark-free runner's refusal,
+  which a PySpark logger had made fail -- read in the note below.
 ====
+
+[NOTE]
+====
+Amended 2026-12-05, as G3 was built: what the fourteen on Spark 4 are.
+
+The measurement this spec rests on named five roots in the kernel. Each
+failure was run alone on Spark 4.2.0 and on Spark 3.5.9, and read.
+
+* *Two of the five are one fact about Spark 4's test surface, and the
+  kernel is not at fault in either.* On Spark 4 `pyspark.sql.DataFrame`
+  is a facade: a frame's own class is
+  `pyspark.sql.classic.dataframe.DataFrame`; a subclass of the facade is
+  discarded when it is made -- a stand-in made with one comes back a
+  plain frame -- and a patch laid on the facade is seen by no frame. So
+  the profiler's five, a watch on every way a frame reaches the driver
+  laid on that class, recorded nothing while rows came: the one-row
+  property was unproven there, not broken. With the watch laid on the
+  class the frames have, 36 of the profiler's 37 tests pass on Spark 4.
+  And the CDF adapter's scan-time error was never raised: its stand-in
+  was a subclass. Both instruments are mended. A watch or a stand-in is
+  laid on `type(frame)`.
+* *One is older than Spark 4.* The negative-values strategy compared
+  every column of a table with zero, where its own docstring says the
+  numeric ones. Measured on Spark 3.5.9: a boolean column and a date
+  column raise `DATATYPE_MISMATCH` -- today, on the supported Spark --
+  and a string is null; on Spark 4.2.0, where ANSI is the default, the
+  string raises `CAST_INVALID_INPUT` beside them. So the business-rules
+  engine could not run that check on a table holding a boolean or a
+  date. It compares the numeric columns now; every other column cannot
+  hold a negative value and counts as passing, its row still emitted, as
+  the test always said of strings.
+* *One is the kernel's spelling riding on the Spark's.* The SQLAlchemy
+  sink reads a frame two ways, through Arrow and through the frame's own
+  rows, and spells Arrow's reading as the rows'. But a frame's own rows
+  give binary data as a `bytearray` on Spark 3.5.9 and as `bytes` on
+  Spark 4.2.0, and the kernel read the two differently -- `bytes` as
+  text, a `bytearray` as its string form -- so the two readings of one
+  frame agreed on 3.5 and disagreed on 4. The sink spells binary data
+  one way now, whatever read the frame and whichever Spark gave it.
+* *One is Spark's own words.* The profiler says of data Spark cannot
+  read what Spark said, by the class Spark states the failure in. Spark
+  4 states it `[FAILED_READ_FILE.CANNOT_READ_FILE_FOOTER]`, the family's
+  name and a dot before the class, where Spark 3.5 says
+  `[CANNOT_READ_FILE_FOOTER]`; the profiler knew a class without a dot,
+  and on Spark 4 said py4j's first line instead. A class is read with
+  its family's name now; each Spark's words are kept as the tests'.
+* *One is a canary whose prey moved.* The schema-inference test shows
+  why the kernel states a schema: on Spark 3.5, inference gives a nested
+  dictionary as a string and the shape is lost. On Spark 4.2 inference
+  refuses the same data, `CANNOT_INFER_TYPE_FOR_FIELD` -- the reason to
+  state a schema is the better for it, and the canary is written to say
+  which it met.
+* *And the CDF adapter, measured against real Delta on both Sparks.* No
+  test had ever read a change feed: the reader was pinned with a fake
+  session. A Delta table was written at a path, its feed left off, then
+  enabled late, and the kernel's own reader was asked for windows, on
+  Spark 3.5.9 with Delta 3.3.3 and on Spark 4.2.0 with Delta 4.4.1.
+** Asked by the table's name, as the kernel asks, a feed never enabled,
+   or not recorded for a version, raises on both -- the same words,
+   `[DELTA_MISSING_CHANGE_DATA] Error getting change data for range … as
+   change data was not recorded for version …` -- and the kernel's
+   markers, written from one Delta's words, match both. It is the
+   filter on the change column that makes Delta speak.
+** Asked by a path, neither says anything: for a feed never enabled,
+   for a version recorded before the feed, for a window past the table's
+   last, for a negative start, the reader hands back the table's
+   snapshot with no change column. The kernel asks by name; a test says
+   it does, and why.
+** The two Deltas differ in one thing only, and it was a gap older than
+   Spark 4: a starting version after the table's last. Delta 3.3.3 says
+   `Provided Start version(9) for reading change data is invalid …`,
+   with no class the adapter knew, and the error reached the user raw;
+   Delta 4.4.1 says `[DELTA_CDC_START_VERSION_AFTER_LATEST] Start version
+   9 for change data feed exceeds the latest table version 2.`, which
+   names the feed, and the user was told to enable what is enabled. The
+   adapter refuses it in its own words on either now; both Deltas' words
+   are kept as the tests'. A negative start never reaches Delta: the
+   adapter refuses it first.
+**
+* *And one was collateral, through two libraries that are each as designed.*
+  The Spark-free runner's refusal failed in the whole suite and passed
+  alone; after two files only, the ones that run the business-rules
+  engine; and what it lost was the spelling of a log line. On Spark 4,
+  when PySpark converts an error of the JVM's that has a query context,
+  it logs the error through a logger of its own class, and makes that
+  logger not propagate. pytest attaches its log capture to every logger
+  that does not propagate, that no record be lost. And PySpark's logger
+  class, on any handler added to it, sets its own JSON formatter. So
+  the handler pytest shares for the whole session came to format every
+  record as JSON, and each test after read `caplog.text` as JSON:
+  measured on Spark 4.2.0 with pytest 9.2.0, where three failing tests
+  made `test_runner.py`'s refusal fail, the phrase it looked for spelled
+  `\"arrow\"`. A single failing Spark test would do it to every test
+  after that reads a log -- in a lane for Spark 4, a failure's own
+  collateral. The suite's conftest now stands between them at each
+  phase of a test: pytest's capture handler carries pytest's formatter
+  again, and PySpark's loggers are left to propagate, so pytest attaches
+  to none of them. PySpark's own logging is not touched -- it makes its
+  logger not to propagate at the moment it logs. Spark 3.5 has no such
+  logger; the test of it runs a child pytest over the repository's
+  conftest, with PySpark's logger where there is one and a stand-in of
+  its kind where there is none.
+  What no lane does yet: ask a real Delta. The public lanes hold
+  `delta-spark` but put no Delta JAR on the session's class path, and
+  fetching one from Maven in every pull request is a cost this spec
+  does not add unasked; the Spark 4 lane (G5) is where the environment
+  for it is built.
+====
+
 
 == Acceptance gates
 
