@@ -885,6 +885,27 @@ def test_what_holds_no_value_is_no_value_all_the_way_down():
     )
 
 
+def test_an_empty_member_beside_a_real_one_is_no_member():
+    """A table's emptiness is asked field by field -- an empty field equals
+    a missing one -- and a list's was asked all or nothing: an empty member
+    beside a real one stayed in the list's meaning, and drew a line that
+    said nothing. Dropped now, as an empty field is from a table's; a real
+    change beside it still draws, spelled as the lock spells it."""
+    for was, now in (
+        ('[">=1", ""]', '[">=1"]'),
+        ('[">=1"]', '[">=1", ""]'),
+        ('[{}, {version = ">=1"}]', '[{version = ">=1"}]'),
+        ('{version = ">=1", extras = ["a", ""]}', '{version = ">=1", extras = ["a"]}'),
+    ):
+        assert (
+            refresh.moved(a_package("1.0", was), a_package("1.1", now))["requirements"]
+            == []
+        ), (was, now)
+    assert refresh.moved(a_package("1.0", '[">=1", ""]'), a_package("1.1", '[">=2"]'))[
+        "requirements"
+    ] == [("p", ("x: >=1,  → >=2",))]
+
+
 def test_a_version_the_standard_cannot_read_is_ordered_below_the_rest():
     """Where the packaging library is installed, a version it cannot read
     falls back on the numbers in its text, and is ordered below every

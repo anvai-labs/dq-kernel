@@ -188,11 +188,6 @@ def canonical(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
-#: What a table of a requirement means when it says nothing: no version, no
-#: extras, not optional, no marker, nothing else.
-NOTHING_SAID = (None, None, False, None, {})
-
-
 #: What a table means that says nothing: no version, no extras, not
 #: optional, no marker, nothing else. A table of that meaning, a list none
 #: of whose members means anything, and a value that is nothing or empty are
@@ -234,8 +229,11 @@ def meaning(requirement):
         )
         return None if said == SAYS_NOTHING else said
     if isinstance(requirement, list):
+        # An empty member beside a real one is no member, as an empty field
+        # of a table is no field.
         members = sorted((meaning(one) for one in requirement), key=repr)
-        return tuple(members) if any(a_value(one) for one in members) else None
+        members = [one for one in members if a_value(one)]
+        return tuple(members) if members else None
     return None if requirement is None or requirement == "" else requirement
 
 
