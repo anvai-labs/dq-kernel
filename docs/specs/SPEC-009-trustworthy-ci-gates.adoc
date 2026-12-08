@@ -564,13 +564,52 @@ own requirements moved with it.
   highest version, as everything in that table is, so what its lower
   version asks for is not said; and a block that spells one requirement
   two ways is read by its first spelling.
-* *Held by*, since then: a table's other key changed; an empty marker; a
-  version the standard cannot read, below the rest and raising nowhere; a
-  version written twice. Forty-one ways -- with these six, the rest of a
-  table not compared or not said, an empty marker read as another
-  meaning, a version that cannot read ordered above the rest or raising,
-  and a version written twice read by the former -- were put back one at
-  a time, and each fails a test.
+* *A ninth review found the class of it in another field, and it is
+  closed as a class.* An empty marker had been made no marker; an empty
+  list of extras was still another meaning, and drew a line that said
+  nothing, and so did an empty value in the rest of a table against a
+  key gone. Now an empty value is no value, in every field of a
+  dependency's table: an empty marker, an empty list of extras, and in
+  the rest an empty string, list or table. None draws a line against a
+  missing one, and a value against none still does.
+* *A tenth review found the class not closed, and a crash older than
+  any of this.* Three empties of the kind outside a dependency's table
+  still drew a line that said nothing: a requirement's own value
+  spelled empty against the requirement gone, an empty version against
+  none, and an extra's list written empty against the extra gone. And a
+  table's `extras` that is not a list of strings raised -- since the
+  account was first written -- so in the resolving job it would have
+  gone red, and no refresh would have opened. The rule is one now, at
+  the top of `meaning()`: what holds no value is no value, wherever it
+  stands; and an `extras` that is not a list is spelled as it stands.
+* *An eleventh review found the sentence wider than its rule,* and it is
+  the rule that was made wider. *What holds no value is no value,
+  wherever it stands* was asked of a table by its being exactly empty,
+  not by whether any of its fields held a value: a table all of whose
+  fields were empty, a list holding only empty tables, and the block's
+  own Pythons written empty, each still drew a line that said nothing.
+  The rule is asked all the way down now -- a table by any of its
+  fields, a list by any of its members, a block's Pythons as a table's
+  version -- and one meaning it had held all along, `optional = false`
+  against a missing `optional`, is pinned. No lock holds any of these
+  shapes; they are closed that the sentence may say what is true.
+* *Held by*, since then: a table's other key changed; an empty marker;
+  a version the standard cannot read, below the rest and raising
+  nowhere; a version written twice; an empty value in each field,
+  wherever it stands, and in a container; an `extras` that is no list
+  of strings; `optional = false` against none. Fifty-four ways -- with
+  these nineteen, the rest of a table not compared or not said, an empty
+  marker read as another meaning, a version that cannot read ordered
+  above the rest or raising, a version written twice read by the
+  former, an empty list of extras read as another meaning, an empty
+  value in the rest of a table read as a value, every key of a table
+  read as holding nothing, zero read as no value, a dependency's own
+  empty value read as a value, an empty version read as a version, an
+  `extras` that is no list of strings left to raise, such an `extras`
+  read as a list, an empty marker spelled on a line, a table of empty
+  fields read as a table, a list of empty tables read as a list, a
+  block's Pythons compared as spelled, and `optional = false` read as
+  written -- were put back one at a time, and each fails a test.
 ====
 
 [NOTE]
@@ -1064,6 +1103,21 @@ lowers a package.
   46820000620 -- was green in every job, SQLAlchemy 2.0.58 installed in
   the 3.13 lane. The four were closed when #109 merged, and `main`'s run
   on the merge (`794598c`), 46921010887, was green.
+* *Seen in the open, 2026-12-08.* Dependabot opened five pull requests
+  for pip in a night -- #123 to #127, four packages' bumps and one
+  development dependency's -- and the gate refused each at this step,
+  the lint job's only error, and by its own test in each lane: `sqlalchemy
+  -- 2.1.9 is gone for Python 3.13, and 2.0.58 left` (on #127, which bumps
+  that block, `2.0.59 left`). Their locks took away from 129 to 209 lines
+  each to move one package. The five bumps, re-locked with Poetry 2.5.2, move
+  eight packages -- the five, and `botocore`, `opentelemetry-sdk` and
+  `opentelemetry-semantic-conventions`, which their pins carry -- and
+  add none and remove none; sqlalchemy's two blocks are both kept,
+  2.0.59 for 3.12 and 2.1.10 for 3.13; and the gate reads that lock
+  against `main`'s and says it lowers nothing. So it is with every
+  pull request Dependabot will open for pip here, until it re-locks the
+  way Poetry does: a red whose reason only this step's line tells, and
+  the month's bumps to be done again by hand.
 ====
 
 Links: ADR-009; ADR-012; SPEC-008; SPEC-003.
