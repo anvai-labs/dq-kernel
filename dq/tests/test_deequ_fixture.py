@@ -33,6 +33,7 @@ import importlib.metadata
 import re
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -104,6 +105,13 @@ def test_the_session_carries_deequ_exactly_where_it_rides(spark):
         assert set(jars) == set(conftest.DEEQU_JARS.split(",")), jars
         assert carried(spark, DEEQU_S_CLASS), "Deequ's JAR"
         assert carried(spark, DQDL_S_CLASS), "DQDL's JAR"
+        # And pydeequ's own coordinate is left out, that its bundled JAR
+        # does not stand beside the one named above. Read from the package
+        # the fixture imported: this test asks for no Deequ, that it may
+        # read the session where Deequ is not in it.
+        assert spark.sparkContext._conf.get("spark.jars.excludes") == (
+            sys.modules["pydeequ"].f2j_maven_coord
+        )
     else:
         assert not any("deequ" in jar or "dqdl" in jar for jar in jars), jars
         assert not carried(spark, DEEQU_S_CLASS)
@@ -206,6 +214,36 @@ def test_deequ_rides_along_is_asked_of_what_is_installed(
     assert conftest.deequ_rides_along() is rides
 
 
+def test_a_module_stood_in_without_a_spec_is_not_one_that_can_be_imported(monkeypatch):
+    """A stub put in ``sys.modules`` without a ``__spec__`` -- a common way to
+    stand a package in -- made ``find_spec`` raise ``ValueError``, which the
+    question did not catch: the session fixture would have errored where it
+    meant to read that the package is not importable. Read as not importable
+    now, as a refusal recorded as ``None`` is; and a finder that fails by
+    another error is no refusal: it is left to raise."""
+    monkeypatch.setattr(conftest, "version", lambda name: "3.5.9")
+    stub = types.ModuleType("pydeequ")
+    monkeypatch.setitem(sys.modules, "pydeequ", stub)
+    assert conftest.deequ_rides_along() is False
+    monkeypatch.setitem(sys.modules, "pydeequ", None)
+    assert conftest.deequ_rides_along() is False
+    monkeypatch.delitem(sys.modules, "pydeequ", raising=False)
+    for refused in (ValueError("pydeequ.__spec__ is None"), ImportError("refused")):
+        monkeypatch.setattr(
+            conftest.importlib.util,
+            "find_spec",
+            lambda name, refused=refused: (_ for _ in ()).throw(refused),
+        )
+        assert conftest.deequ_rides_along() is False
+    monkeypatch.setattr(
+        conftest.importlib.util,
+        "find_spec",
+        lambda name: (_ for _ in ()).throw(RuntimeError("a finder that failed")),
+    )
+    with pytest.raises(RuntimeError, match="a finder that failed"):
+        conftest.deequ_rides_along()
+
+
 def test_the_question_imports_neither_library(monkeypatch):
     """Asked without importing: an import of either name fails the process,
     and the question is still answered. PySpark's release is asked first,
@@ -241,23 +279,20 @@ def module_name(path) -> str:
     return ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
 
 
-def walk(tree):
-    """Yield every node of ``tree`` with whether it is at a module's top:
-    not inside a function or a class."""
-    for node, top in _walk(tree, True):
+def walk(tree, classes_are_top=False):
+    """Yield every node of ``tree`` with whether it runs when the module is
+    imported: not inside a function. A class body runs at import too; with
+    ``classes_are_top`` it counts as the top, and by default it does not."""
+    nested = (ast.FunctionDef, ast.AsyncFunctionDef)
+    nested += () if classes_are_top else (ast.ClassDef,)
+    for node, top in _walk(tree, True, nested):
         yield node, top
 
 
-def _walk(node, top):
+def _walk(node, top, nested):
     for child in ast.iter_child_nodes(node):
         yield child, top
-        yield from _walk(
-            child,
-            top
-            and not isinstance(
-                child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
-            ),
-        )
+        yield from _walk(child, top and not isinstance(child, nested), nested)
 
 
 def imported_by(node) -> set:
@@ -360,54 +395,109 @@ def skips_itself_for_pydeequ(function) -> bool:
     )
 
 
+def constants_of(tree) -> dict:
+    """Return a module's own constants: ``{name: text}`` for a name it binds
+    at its top to a string."""
+    return {
+        target.id: node.value.value
+        for node, top in walk(tree)
+        if top
+        and isinstance(node, ast.Assign)
+        and isinstance(node.value, ast.Constant)
+        and isinstance(node.value.value, str)
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+
+
+def text_of(node, constants) -> str:
+    """Return what an expression says in its own words: a string, a name the
+    module binds to one, an f-string's own words, ``"pydeequ"``; else ``""``.
+    What is read from somewhere this cannot see is not judged."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.Name):
+        return constants.get(node.id, "")
+    if isinstance(node, ast.JoinedStr):
+        return "".join(text_of(part, constants) for part in node.values)
+    return ""
+
+
+def the_skips(tree):
+    """Yield every skip in ``tree``: ``(the node, the module asked of it or
+    None, its reasons)``. A skip by call -- ``pytest.skip`` or a bare ``skip``
+    -- and by mark, ``skip`` and ``skipif`` alike."""
+    for node, _top in walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        name = ast.unparse(node.func).removeprefix("pytest.").removeprefix("mark.")
+        if name not in ("skip", "importorskip", "skipif"):
+            continue
+        reasons = [
+            keyword.value for keyword in node.keywords if keyword.arg == "reason"
+        ]
+        if name == "skip" and node.args and not reasons:
+            reasons.append(node.args[0])
+        yield (
+            node,
+            node.args[0] if name == "importorskip" and node.args else None,
+            reasons,
+        )
+
+
+def skips_in_words_of_their_own(modules) -> list:
+    """Return every skip in ``modules`` that speaks of Deequ in words of its
+    own, or asks for ``pydeequ`` without naming the one reason."""
+    offenders = []
+    for path, tree in modules.items():
+        constants = constants_of(tree)
+        for node, asked_of, reasons in the_skips(tree):
+            names_deequ = "deequ" in text_of(asked_of, constants) if asked_of else False
+            said = [text_of(reason, constants) for reason in reasons]
+            if names_deequ and not any(
+                isinstance(reason, ast.Name) and reason.id == THE_REASON
+                for reason in reasons
+            ):
+                offenders.append(f"{path}:{node.lineno}: pydeequ without {THE_REASON}")
+            offenders += [
+                f"{path}:{node.lineno}: {words!r}"
+                for words in said
+                if "deequ" in words.lower()
+            ]
+    return offenders
+
+
 def test_no_test_file_skips_for_deequ_in_words_of_its_own():
     """One reason, wherever a test is skipped for Deequ's absence: the
-    ``deequ`` fixture's, a module's own skip, or -- for a test that needs the
-    package alone -- ``importorskip`` naming ``DEEQU_ABSENT``. A reason
-    spelled out again is a second reason, and drifts."""
-    offenders = []
-    for path, tree in the_modules().items():
-        for name in ("pytest.skip", "pytest.importorskip"):
-            for call, _top in calls(tree, name):
-                reasons = [
-                    keyword.value
-                    for keyword in call.keywords
-                    if keyword.arg == "reason"
-                ]
-                if name == "pytest.importorskip" and "pydeequ" in arguments_of(call):
-                    if not any(
-                        isinstance(reason, ast.Name) and reason.id == THE_REASON
-                        for reason in reasons
-                    ):
-                        offenders.append(
-                            f"{path}:{call.lineno}: pydeequ without {THE_REASON}"
-                        )
-                for reason in reasons:
-                    if (
-                        isinstance(reason, ast.Constant)
-                        and isinstance(reason.value, str)
-                        and "deequ" in reason.value.lower()
-                    ):
-                        offenders.append(f"{path}:{call.lineno}: {reason.value!r}")
-    assert offenders == []
+    ``deequ`` fixture's, a module's own skip, or -- for the one test that
+    needs the package alone -- ``importorskip`` naming ``DEEQU_ABSENT``. A
+    reason spelled out again is a second reason, and drifts -- wherever it
+    is written: as a string, through a constant of the module, in an
+    f-string's own words, by a mark, under a bare name. What a skip says of
+    something else is not judged."""
+    assert skips_in_words_of_their_own(the_modules()) == []
 
 
-def test_a_module_that_cannot_be_imported_without_deequ_skips_itself_first():
-    """A test module that imports Deequ, or a kernel module built on it, at
-    its top skips itself before the first of those: without ``pydeequ`` it
-    cannot be imported, and the whole suite stops collecting. And no module
-    carries that skip without such an import: the first cut of this put it
-    into 41 modules where 16 needed it."""
+def unskipped_or_for_nothing(modules) -> tuple:
+    """Return ``(unskipped, for_nothing, how many skip themselves)``: the
+    modules that import Deequ, or a kernel module built on it, as they are
+    imported, with no skip of their own before the first such import; those
+    that carry the skip with nothing of it imported anywhere; and the count."""
     unskipped, for_nothing, skipped = [], [], 0
-    for path, tree in the_modules().items():
-        top_imports = [
+    for path, tree in modules.items():
+        # A class body runs when the module is imported, as its top does.
+        imported_as_the_module_is = [
             (node.lineno, module)
-            for node, top in walk(tree)
+            for node, top in walk(tree, classes_are_top=True)
             if top and isinstance(node, (ast.Import, ast.ImportFrom))
             for module in imported_by(node)
         ]
         first = min(
-            (line for line, module in top_imports if of_deequ(module, BUILT)),
+            (
+                line
+                for line, module in imported_as_the_module_is
+                if of_deequ(module, BUILT)
+            ),
             default=None,
         )
         skip_at = [node.lineno for node, top in calls(tree, THE_SKIP) if top]
@@ -415,11 +505,22 @@ def test_a_module_that_cannot_be_imported_without_deequ_skips_itself_first():
         if first is not None and not (skip_at and skip_at[0] < first):
             unskipped.append(f"{path}:{first}")
         if skip_at and not any(
-            of_deequ(module, BUILT) for _line, module in top_imports
+            of_deequ(module, BUILT) for _line, module in imported_as_the_module_is
         ):
             for_nothing.append(f"{path}:{skip_at[0]}")
+    return unskipped, for_nothing, skipped
+
+
+def test_a_module_that_cannot_be_imported_without_deequ_skips_itself_first():
+    """A test module that imports Deequ, or a kernel module built on it, as
+    it is imported -- at its top, or in a class body, which runs at import
+    too -- skips itself before the first of those: without ``pydeequ`` it
+    cannot be imported, and the whole suite stops collecting. And no module
+    carries that skip without such an import: the first cut of this put it
+    into 41 modules where 16 needed it."""
+    unskipped, for_nothing, skipped = unskipped_or_for_nothing(the_modules())
     assert skipped == 16, "the modules that skip themselves, as they are counted"
-    assert unskipped == [], "imports Deequ at the top with no skip before it"
+    assert unskipped == [], "imports Deequ as it is imported, with no skip before it"
     assert for_nothing == [], "skips for Deequ with nothing of it imported"
 
 
@@ -453,13 +554,13 @@ def asks_for_deequ(function, tree) -> bool:
     )
 
 
-def test_a_test_that_reaches_deequ_asks_for_the_deequ_fixture():
-    """In a module that does not skip itself: a test that refers to Deequ, or
-    to a kernel module built on it -- itself, or through a helper or a
-    fixture of its module that does -- asks for the ``deequ`` fixture. It
-    never takes Deequ's presence from the environment."""
+def reaches_deequ_unasked(modules) -> list:
+    """Return every test in ``modules`` that refers to Deequ, or to a kernel
+    module built on it -- itself, or through a helper or a fixture of its
+    module that does -- without asking for the ``deequ`` fixture. A module
+    that skips itself is not asked."""
     offenders = []
-    for path, tree in the_modules().items():
+    for path, tree in modules.items():
         if any(top for _node, top in calls(tree, THE_SKIP)):
             continue
         # Deequ, and the kernel's modules built on it: a support module of the
@@ -494,4 +595,93 @@ def test_a_test_that_reaches_deequ_asks_for_the_deequ_fixture():
                     frontier |= new
             if reached & deequ_s_names and not asks_for_deequ(function, tree):
                 offenders.append(f"{path}:{function.lineno}: {function.name}")
-    assert offenders == [], "reaches Deequ and does not ask for the deequ fixture"
+    return offenders
+
+
+def test_a_test_that_reaches_deequ_asks_for_the_deequ_fixture():
+    """In a module that does not skip itself: a test that refers to Deequ, or
+    to a kernel module built on it -- itself, or through a helper or a
+    fixture of its module that does -- asks for the ``deequ`` fixture. It
+    never takes Deequ's presence from the environment."""
+    assert (
+        reaches_deequ_unasked(the_modules()) == []
+    ), "reaches Deequ and does not ask for the deequ fixture"
+
+
+#: Modules written to be caught, one scan each. What the scans are for, in
+#: their smallest form: the first review of the gate found the scans of skips
+#: reading a string literal alone, and the scan of imports reading the top
+#: and no class body.
+THE_PROBES = {
+    "at-the-top.py": "import pydeequ\n",
+    "in-a-class.py": (
+        "import pytest\n\n"
+        "class TestV:\n"
+        "    import pydeequ\n\n"
+        "    def test_a(self):\n"
+        "        return pydeequ\n"
+    ),
+    "a-mark.py": (
+        "import pytest\n\n"
+        '@pytest.mark.skip(reason="needs pydeequ installed")\n'
+        "def test_a():\n"
+        "    ...\n"
+    ),
+    "a-constant.py": (
+        "import pytest\n\n"
+        'REASON = "pydeequ is needed for this"\n'
+        "pytest.skip(REASON, allow_module_level=True)\n"
+    ),
+    "an-f-string.py": (
+        "import pytest\n\n"
+        'pytest.skip(f"pydeequ {1} is needed", allow_module_level=True)\n'
+    ),
+    "a-bare-name.py": (
+        "from pytest import skip\n\n"
+        'skip("Deequ is not installed", allow_module_level=True)\n'
+    ),
+    "through-a-helper.py": (
+        "import pytest\n\n"
+        "from dq.engine.deequ.deequ_engine import DeequEngine\n"
+        "\n"
+        "def an_engine():\n"
+        "    return DeequEngine\n"
+        "\n"
+        "@pytest.mark.spark\n"
+        "def test_a(spark):\n"
+        "    return an_engine()\n"
+    ),
+}
+
+
+def the_probes() -> dict:
+    return {f"probe/{name}": ast.parse(text) for name, text in THE_PROBES.items()}
+
+
+def test_the_scans_see_what_they_are_for():
+    """The control for the three scans above: on modules written to be
+    caught, each names what it is for. Two probes are written for more than
+    one, and each names them: a module that imports a kernel module built on
+    Deequ at its top and reaches it from a test, and a class that imports
+    Deequ in its body and a test of it that uses it."""
+    probes = the_probes()
+    assert [line.split(":")[0] for line in skips_in_words_of_their_own(probes)] == [
+        "probe/a-mark.py",
+        "probe/a-constant.py",
+        "probe/an-f-string.py",
+        "probe/a-bare-name.py",
+    ]
+    unskipped, for_nothing, _skipped = unskipped_or_for_nothing(probes)
+    # The last of these imports a kernel module built on Deequ at its top
+    # as well as reaching it from a test: two scans name it, each for its own.
+    assert [line.split(":")[0] for line in unskipped] == [
+        "probe/at-the-top.py",
+        "probe/in-a-class.py",
+        "probe/through-a-helper.py",
+    ], unskipped
+    assert for_nothing == []
+    # And the class's own test reaches what the class imported, unasked.
+    assert reaches_deequ_unasked(probes) == [
+        "probe/in-a-class.py:6: test_a",
+        "probe/through-a-helper.py:9: test_a",
+    ]
