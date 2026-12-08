@@ -1105,11 +1105,11 @@ lowers a package.
   on the merge (`794598c`), 46921010887, was green.
 * *Seen in the open, 2026-12-08.* Dependabot opened five pull requests
   for pip in a night -- #123 to #127, four packages' bumps and one
-  development dependency's -- and the gate refused each at this step
-  alone, with the one finding: `sqlalchemy -- 2.1.9 is gone for Python
-  3.13, and 2.0.58 left` (on #127, which bumps that block, `2.0.59
-  left`). Their locks took away from 130 to 209 lines each to move one
-  package. The five bumps, re-locked by hand with Poetry 2.5.2, move
+  development dependency's -- and the gate refused each at this step,
+  the lint job's only error, and by its own test in each lane: `sqlalchemy
+  -- 2.1.9 is gone for Python 3.13, and 2.0.58 left` (on #127, which bumps
+  that block, `2.0.59 left`). Their locks took away from 129 to 209 lines
+  each to move one package. The five bumps, re-locked with Poetry 2.5.2, move
   eight packages -- the five, and `botocore`, `opentelemetry-sdk` and
   `opentelemetry-semantic-conventions`, which their pins carry -- and
   add none and remove none; sqlalchemy's two blocks are both kept,
