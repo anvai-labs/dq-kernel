@@ -159,10 +159,11 @@ def test_the_test_after_it_finds_the_logger_as_it_was():
 """
 
 
-def run_in_a_process_of_their_own(where, conftest):
-    """Run pytest over ``where``, whose ``conftest.py`` says ``conftest``."""
+def run_in_a_process_of_their_own(where, conftest, tests, name):
+    """Run pytest over ``where``, whose ``conftest.py`` says ``conftest`` and
+    whose file ``name`` says ``tests``."""
     (where / "conftest.py").write_text(conftest, encoding="utf-8")
-    (where / "test_verbose.py").write_text(A_COMMAND_RUN_WITH_VERBOSE, encoding="utf-8")
+    (where / name).write_text(tests, encoding="utf-8")
     environment = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     environment.pop("PYTEST_ADDOPTS", None)  # only what is given here applies
     return subprocess.run(
@@ -192,14 +193,19 @@ def run_in_a_process_of_their_own(where, conftest):
 def test_what_a_command_sets_with_verbose_stays_in_that_test(tmp_path):
     """The repository's conftest hands each test the root logger as it found it."""
     result = run_in_a_process_of_their_own(
-        tmp_path, CONFTEST.read_text(encoding="utf-8")
+        tmp_path,
+        CONFTEST.read_text(encoding="utf-8"),
+        A_COMMAND_RUN_WITH_VERBOSE,
+        "test_verbose.py",
     )
     assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_without_that_guard_the_test_after_a_verbose_one_pays_for_it(tmp_path):
     """The control: with no conftest to restore it, the level stays DEBUG."""
-    result = run_in_a_process_of_their_own(tmp_path, "")
+    result = run_in_a_process_of_their_own(
+        tmp_path, "", A_COMMAND_RUN_WITH_VERBOSE, "test_verbose.py"
+    )
     output = result.stdout + result.stderr
     assert result.returncode == 1, output
     assert "1 failed, 1 passed" in output
@@ -266,43 +272,12 @@ def test_the_test_after_it_reads_the_log_in_pytest_s_own_format(caplog):
 """
 
 
-def run_two_tests_in_a_process_of_their_own(where, conftest, tests, name):
-    """Run pytest over ``where``, whose ``conftest.py`` says ``conftest`` and
-    whose ``name`` says ``tests``."""
-    (where / "conftest.py").write_text(conftest, encoding="utf-8")
-    (where / name).write_text(tests, encoding="utf-8")
-    environment = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
-    environment.pop("PYTEST_ADDOPTS", None)  # only what is given here applies
-    return subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pytest",
-            str(where),
-            "--rootdir",
-            str(where),
-            "--config-file",
-            os.devnull,
-            "-p",
-            "no:cacheprovider",
-            "-q",
-            "--tb=short",
-        ],
-        cwd=where,
-        env=environment,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=120,
-    )
-
-
 def test_the_log_pytest_captures_keeps_pytest_s_format_after_a_spark_error(tmp_path):
     """The repository's conftest stands between PySpark's logger and pytest's
     capture at each phase of a test: the capture carries pytest's formatter,
     and a logger PySpark made not to propagate is left to propagate, so
     pytest attaches to none of them."""
-    result = run_two_tests_in_a_process_of_their_own(
+    result = run_in_a_process_of_their_own(
         tmp_path,
         CONFTEST.read_text(encoding="utf-8"),
         A_SPARK_ERROR_S_LOGGER,
@@ -315,7 +290,7 @@ def test_without_that_guard_the_test_after_a_spark_error_reads_json(tmp_path):
     """The control: with no conftest to stand between them, the test after
     reads its log as JSON, and the phrase it looks for is there only with
     its quotes escaped."""
-    result = run_two_tests_in_a_process_of_their_own(
+    result = run_in_a_process_of_their_own(
         tmp_path, "", A_SPARK_ERROR_S_LOGGER, "test_pyspark_s_logger.py"
     )
     output = result.stdout + result.stderr
