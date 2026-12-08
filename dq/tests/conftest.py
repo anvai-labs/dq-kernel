@@ -43,9 +43,13 @@ def deequ_rides_along() -> bool:
         return False
     if pyspark.split(".")[:2] != DEEQU_S_SPARK.split("."):
         return False
+    if sys.modules.get("pydeequ", False) is None:
+        return False  # imported before and refused: that refusal stands
     try:
         return importlib.util.find_spec("pydeequ") is not None
-    except ImportError:
+    except (ImportError, ValueError):
+        # A finder that refuses the name; and a module stood in without a
+        # spec, which ``find_spec`` will not look past.
         return False
 
 
@@ -93,6 +97,62 @@ def the_root_logger_is_left_as_it_was():
     level = root.level
     yield
     root.setLevel(level)
+
+
+def log_capture_is_left_to_pytest(config) -> None:
+    """Give pytest's log capture its own format back, and leave PySpark's
+    loggers to propagate: run before each phase of a test.
+
+    On Spark 4, when PySpark converts an error of the JVM's that has a
+    query context, it logs the error through a logger of its own class,
+    and makes that logger not propagate
+    (``pyspark/errors/exceptions/base.py``). pytest attaches its log
+    capture to every logger that does not propagate, that no record be
+    lost (``_pytest/logging.py``, ``catching_logs``). And PySpark's logger
+    class, on any handler added to it, sets its own JSON formatter
+    (``pyspark/logger/logger.py``, ``addHandler``). So the handler pytest
+    shares for the whole session came to format every record as JSON, and
+    each test after read ``caplog.text`` as JSON: measured on Spark 4.2.0
+    with pytest 9.2.0, where three tests of the business-rules engine
+    failing made a test of the Spark-free runner fail for the spelling of
+    a phrase (SPEC-027, G3). A single failing Spark test would do it to
+    every test after that reads a log.
+
+    PySpark's own logging is not touched: it makes its logger not to
+    propagate at the moment it logs, and keeps its own handler. Spark 3.5
+    has no such logger, and nothing is done here. Held by
+    ``dq/tests/test_test_isolation.py``.
+    """
+    capture = config.pluginmanager.get_plugin("logging-plugin")
+    if capture is not None:
+        for handler in (capture.caplog_handler, capture.report_handler):
+            if handler.formatter is not capture.formatter:
+                handler.setFormatter(capture.formatter)
+    for logger in logging.getLogger().manager.loggerDict.values():
+        if (
+            isinstance(logger, logging.Logger)
+            and not logger.propagate
+            and type(logger).__module__.startswith("pyspark")
+        ):
+            logger.propagate = True
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_setup(item):
+    log_capture_is_left_to_pytest(item.config)
+    return (yield)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item):
+    log_capture_is_left_to_pytest(item.config)
+    return (yield)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_teardown(item, nextitem):
+    log_capture_is_left_to_pytest(item.config)
+    return (yield)
 
 
 @pytest.fixture
