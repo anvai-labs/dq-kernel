@@ -87,11 +87,20 @@ def test_imported_outcomes_are_written_by_the_sql_sink(tmp_path, spark, arrow):
 def test_an_inferred_schema_would_lose_the_shape(spark):
     """Why the schema is stated. A canary for the warning in ``outcome_frames``.
 
-    If this fails, Spark's inference has stopped stringifying nested
-    dictionaries, and the warning can go with it.
+    On Spark 3.5, inference gives a nested dictionary as a string, and the
+    shape is lost. On Spark 4 it refuses the same data outright
+    (``CANNOT_INFER_TYPE_FOR_FIELD``): the reason to state a schema is the
+    better for it (SPEC-027, G3). If a Spark ever infers the shape whole,
+    this fails, and the warning can go with it.
     """
+    from pyspark.errors import PySparkTypeError
+
     outcomes = harvest(DBT_EXAMPLE.read_bytes(), reference="target/run_results.json")
-    inferred = spark.createDataFrame(outcomes).collect()[0].asDict(recursive=True)
-    assert isinstance(inferred["details"]["origin"], str)  # "{reference=..., ...}"
+    try:
+        inferred = spark.createDataFrame(outcomes).collect()[0].asDict(recursive=True)
+    except PySparkTypeError as refused:
+        assert "CANNOT_INFER_TYPE_FOR_FIELD" in str(refused), refused
+    else:
+        assert isinstance(inferred["details"]["origin"], str)  # "{reference=..., ...}"
     stated = outcome_frames(spark, outcomes)[1].collect()[0].asDict()
     assert json.loads(stated["details"])["origin"] == outcomes[0]["details"]["origin"]
