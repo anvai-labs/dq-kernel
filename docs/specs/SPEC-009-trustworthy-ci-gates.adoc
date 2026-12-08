@@ -593,12 +593,20 @@ own requirements moved with it.
   version -- and one meaning it had held all along, `optional = false`
   against a missing `optional`, is pinned. No lock holds any of these
   shapes; they are closed that the sentence may say what is true.
+* *A twelfth review found the list's one asymmetry.* A table's emptiness is
+  asked field by field -- an empty field equals a missing one -- and a
+  list's was asked all or nothing: an empty member beside a real one
+  stayed in the list's meaning, and drew a line that said nothing. An
+  empty member is dropped from a list's meaning now, as an empty field is
+  from a table's; and a constant the round before had left behind, never
+  read, is gone.
 * *Held by*, since then: a table's other key changed; an empty marker;
   a version the standard cannot read, below the rest and raising
   nowhere; a version written twice; an empty value in each field,
   wherever it stands, and in a container; an `extras` that is no list
-  of strings; `optional = false` against none. Fifty-four ways -- with
-  these nineteen, the rest of a table not compared or not said, an empty
+  of strings; `optional = false` against none; an empty member beside a real
+  one. Fifty-five ways -- with
+  these twenty, the rest of a table not compared or not said, an empty
   marker read as another meaning, a version that cannot read ordered
   above the rest or raising, a version written twice read by the
   former, an empty list of extras read as another meaning, an empty
@@ -608,8 +616,9 @@ own requirements moved with it.
   `extras` that is no list of strings left to raise, such an `extras`
   read as a list, an empty marker spelled on a line, a table of empty
   fields read as a table, a list of empty tables read as a list, a
-  block's Pythons compared as spelled, and `optional = false` read as
-  written -- were put back one at a time, and each fails a test.
+  block's Pythons compared as spelled, `optional = false` read as written,
+  and an empty member beside a real one read as a member -- were put back
+  one at a time, and each fails a test.
 ====
 
 [NOTE]
