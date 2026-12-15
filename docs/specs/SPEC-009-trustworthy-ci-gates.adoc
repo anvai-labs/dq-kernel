@@ -1118,6 +1118,12 @@ lowers a package.
   pull request Dependabot will open for pip here, until it re-locks the
   way Poetry does: a red whose reason only this step's line tells, and
   the month's bumps to be done again by hand.
+* *And again a week later, 2026-12-15: five more, refused the same way.*
+  Dependabot opened #131 to #135 for pip -- hypothesis, filelock, boto3,
+  and black and diff-cover, which move pyproject.toml's pins too -- and
+  the gate refused each at this step, the lint job's only error, with the
+  one finding: `sqlalchemy -- 2.1.10 is gone for Python 3.13, and 2.0.59
+  left`. So it will be each week: a batch refused, and a re-lock by hand.
 ====
 
 Links: ADR-009; ADR-012; SPEC-008; SPEC-003.
