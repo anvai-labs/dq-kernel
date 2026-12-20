@@ -223,41 +223,28 @@ def test_frame_type_guard_fails_closed(spark, mixed_changes):
         execute_cdf_plan(counts_plan(), ["not", "a", "frame"])
 
 
-def test_scan_time_delta_errors_translate_to_remediation(spark, mixed_changes):
+def test_scan_time_delta_errors_translate_to_remediation(
+    spark, mixed_changes, monkeypatch
+):
     # A Delta error surfacing at action time (inside metric execution)
     # must arrive as the documented ConfigurationError, not a raw
-    # Spark exception.
+    # Spark exception. The error is put where the adapter's action is: on
+    # `agg`, of the class the frames of this session really have. A subclass
+    # of `pyspark.sql.DataFrame` carrying it was the stand-in before, and on
+    # Spark 4 that class is a facade which discards a subclass when it is
+    # made -- so nothing was raised, and the translation was never reached
+    # (SPEC-027, G3).
+    def refusing(self, *arguments, **options):
+        from pyspark.sql.utils import AnalysisException
 
-    class ExplodingFrame:
-        """Duck-types DataFrame just enough to pass the guard."""
-
-        def __getattr__(self, name):
-            from pyspark.sql.utils import AnalysisException
-
-            try:
-                raise AnalysisException(
-                    "DELTA_CHANGE_DATA_NOT_RECORDED: change data was not "
-                    "recorded for version 5"
-                )
-            except AnalysisException as exc:
-                raise exc
-
-    frame = ExplodingFrame()
-    frame.__class__.__name__ = "DataFrame"
-    # bypass the isinstance guard the honest way: subclass DataFrame
-    from pyspark.sql import DataFrame
-
-    class FakeChangesFrame(DataFrame):
-        def agg(self, *args):
-            from pyspark.sql.utils import AnalysisException
-
-            raise AnalysisException("change data was not recorded for version 5")
-
-    with pytest.raises(ConfigurationError, match="delta.enableChangeDataFeed"):
-        execute_cdf_plan(
-            counts_plan(),
-            FakeChangesFrame(mixed_changes._jdf, mixed_changes.sparkSession),
+        raise AnalysisException(
+            "DELTA_CHANGE_DATA_NOT_RECORDED: change data was not recorded "
+            "for version 5"
         )
+
+    monkeypatch.setattr(type(spark.range(1)), "agg", refusing)
+    with pytest.raises(ConfigurationError, match="delta.enableChangeDataFeed"):
+        execute_cdf_plan(counts_plan(), mixed_changes)
 
 
 # ------------------------------------------------------------- reader
@@ -326,6 +313,109 @@ def test_read_changes_omits_ending_version_when_unset():
 
     read_changes(SimpleNamespace(read=Reader()), "t", 3)
     assert [k for k, _ in captured["options"]] == ["readChangeFeed", "startingVersion"]
+
+
+#: What each Delta says of a change feed it cannot give, asked by the
+#: table's name through the kernel's reader. Measured 2026-12-05 on Spark
+#: 3.5.9 with Delta 3.3.3 and on Spark 4.2.0 with Delta 4.4.1 (SPEC-027, G3).
+#: For a feed missing the words are the same on both -- as an
+#: ``AnalysisException``; for a starting version after the table's last they
+#: differ -- as an ``IllegalArgumentException``.
+DELTA_MISSING = (
+    "[DELTA_MISSING_CHANGE_DATA] Error getting change data for range [1 , 1] "
+    "as change data was not recorded for version [1]. If you've enabled "
+    "change data feed on this table, use `DESCRIBE HISTORY` to see when it "
+    "was first enabled. Otherwise, to start recording change data, use "
+    "`ALTER TABLE table_name SET TBLPROPERTIES "
+    "(delta.enableChangeDataFeed=true)`."
+)
+DELTA_S_WORDS = {
+    "3.3.3": {
+        "missing": DELTA_MISSING,
+        "after": "Provided Start version(9) for reading change data is invalid. "
+        "Start version cannot be greater than the latest version of the "
+        "table(2).",
+    },
+    "4.4.1": {
+        "missing": DELTA_MISSING,
+        "after": "[DELTA_CDC_START_VERSION_AFTER_LATEST] Start version 9 for "
+        "change data feed exceeds the latest table version 2.",
+    },
+}
+
+
+class DeltaSaid(Exception):
+    """What Delta said, as the reader of a session gives it."""
+
+
+def a_session_whose_reader_says(words):
+    """Return a session whose reader raises ``words`` when asked for a table."""
+    from types import SimpleNamespace
+
+    class Reader:
+        def option(self, key, value):
+            return self
+
+        def table(self, ref):
+            raise DeltaSaid(words)
+
+    return SimpleNamespace(read=Reader())
+
+
+@pytest.mark.parametrize("delta", sorted(DELTA_S_WORDS))
+def test_a_feed_delta_cannot_give_is_the_kernel_s_refusal_on_either_delta(delta):
+    """The same words on Delta 3.3.3 and on 4.4.1 for a feed never enabled or
+    recorded late; the kernel's refusal, with its remediation, in place of
+    them."""
+    with pytest.raises(
+        ConfigurationError, match="delta.enableChangeDataFeed"
+    ) as refused:
+        read_changes(
+            a_session_whose_reader_says(DELTA_S_WORDS[delta]["missing"]), "t", 1
+        )
+    assert "DELTA_MISSING_CHANGE_DATA" not in str(refused.value)
+
+
+@pytest.mark.parametrize("delta", sorted(DELTA_S_WORDS))
+def test_a_starting_version_after_the_table_s_last_is_refused_in_the_kernel_s_words(
+    delta,
+):
+    """Delta 3.3.3 says it with no class the adapter knew, and the error
+    reached the user raw; Delta 4.4.1 says it naming the feed, and the user
+    was told to enable what is enabled. Read first, and said in the kernel's
+    words on either."""
+    with pytest.raises(
+        ConfigurationError, match="after the table's latest version"
+    ) as refused:
+        read_changes(a_session_whose_reader_says(DELTA_S_WORDS[delta]["after"]), "t", 9)
+    assert "enableChangeDataFeed" not in str(refused.value)
+
+
+def test_the_feed_is_asked_for_by_the_table_s_name_and_never_by_a_path():
+    """Asked by a path, Delta 3.3.3 and 4.4.1 alike hand back the table's
+    snapshot and say nothing: for a feed never enabled, for a version
+    recorded before the feed, for a window past the table's last (measured,
+    SPEC-027, G3). So the reader asks by the table's name, where Delta
+    speaks, and the kernel refuses in its own words."""
+    from types import SimpleNamespace
+
+    changes = _FakeChanges()
+    asked = []
+
+    class Reader:
+        def option(self, key, value):
+            return self
+
+        def load(self, *arguments, **options):
+            asked.append(("load", arguments))
+            return changes
+
+        def table(self, ref):
+            asked.append(("table", ref))
+            return changes
+
+    read_changes(SimpleNamespace(read=Reader()), "delta.`/data/orders`", 1)
+    assert asked == [("table", "delta.`/data/orders`")]
 
 
 def test_read_changes_rejects_bad_versions_and_blank_table():

@@ -1069,6 +1069,42 @@ def test_what_spark_said_is_its_own_last_word_without_the_stack_trace():
     )
 
 
+#: The same file on Spark 4.2.0: the failure is stated once, under its
+#: family's name and a dot, the line ends with a SQLSTATE, and the cause
+#: underneath ends with a list of numbers in brackets.
+SPARK4_S_TRACE = (
+    "An error occurred while calling o31.parquet.\n"
+    ": org.apache.spark.SparkException: [FAILED_READ_FILE.CANNOT_READ_FILE_FOOTER] "
+    "Encountered error while\nreading file /tmp/bad.parquet. Could not read footer. "
+    "Please ensure that the file is in either\nORC or Parquet format. If not, please "
+    "convert it to a valid format. If the file is in the valid\nformat, please check "
+    "if it is corrupt. If it is, you can choose to either ignore it or fix the\n"
+    "corruption. SQLSTATE: KD001\n"
+    "\tat org.apache.spark.sql.errors.QueryExecutionErrors$.cannotReadFooterForFileError"
+    "(QueryExecutionErrors.scala:1123)\n"
+    "Caused by: java.lang.RuntimeException: /tmp/bad.parquet is not a Parquet file. "
+    "Expected magic\nnumber at tail, but found [102, 105, 108, 101]\n"
+    "\tat java.base/java.lang.Thread.run(Thread.java:1589)\n"
+)
+
+
+def test_a_class_spark_states_under_its_familys_name_is_read_as_a_class():
+    """Spark 4 states a failure ``[FAILED_READ_FILE.CANNOT_READ_FILE_FOOTER]``,
+    its family's name and a dot before the class; Spark 3,
+    ``[CANNOT_READ_FILE_FOOTER]``. The profiler knew the one without a dot,
+    and on Spark 4 said py4j's first line for the failure. The numbers in
+    brackets at the end of the cause are no class: a class starts with a
+    letter (SPEC-027, G3)."""
+    assert cli._said(Exception(SPARK4_S_TRACE)) == (
+        "[FAILED_READ_FILE.CANNOT_READ_FILE_FOOTER] Encountered error while "
+        "reading file /tmp/bad.parquet. Could not read footer. Please ensure "
+        "that the file is in either ORC or Parquet format. If not, please "
+        "convert it to a valid format. If the file is in the valid format, "
+        "please check if it is corrupt. If it is, you can choose to either "
+        "ignore it or fix the corruption. SQLSTATE: KD001"
+    )
+
+
 def test_a_failure_spark_states_without_a_class_keeps_its_first_line():
     said = cli._said(Exception("first line\n\tat a.b.C(D.java:1)\n\tat x"))
     assert said == "first line"

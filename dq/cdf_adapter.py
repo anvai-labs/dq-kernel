@@ -61,7 +61,17 @@ RANGES_CAPABILITIES = _cdf_capabilities(_SPARK_RANGES)
 
 _CHANGE_ROW_TYPES = ["insert", "update_postimage"]
 _CHANGE_METADATA_COLUMNS = ("_change_type", "_commit_version", "_commit_timestamp")
+#: What Delta says of a change feed it cannot give -- never enabled, or not
+#: recorded for a version -- in the same words on Delta 3.3.3 and on 4.4.1
+#: (measured through this reader, SPEC-027, G3).
 _CDF_ERROR_MARKERS = ("change data feed", "change data was not recorded")
+
+#: What it says of a starting version after the table's last -- in other
+#: words on each: ``Provided Start version(9) for reading change data is
+#: invalid`` on 3.3.3, with no class; ``[DELTA_CDC_START_VERSION_AFTER_LATEST]
+#: Start version 9 for change data feed exceeds the latest table version 2``
+#: on 4.4.1. Read before the markers above, for the latter names the feed too.
+_START_AFTER_LATEST = "start version"
 
 
 def capabilities_for(plan: ExecutionPlan) -> CapabilitySet:
@@ -75,6 +85,11 @@ def capabilities_for(plan: ExecutionPlan) -> CapabilitySet:
 
 def _as_cdf_configuration_error(exc):
     message = str(exc).lower()
+    if _START_AFTER_LATEST in message:
+        return ConfigurationError(
+            "the starting version is after the table's latest version; "
+            "`DESCRIBE HISTORY` on the table lists the versions it holds"
+        )
     if any(marker in message for marker in _CDF_ERROR_MARKERS):
         return ConfigurationError(
             "the Delta table does not expose a readable change data feed "
@@ -126,6 +141,11 @@ def read_changes(spark, table_ref, starting_version, ending_version=None):
     if not isinstance(table_ref, str) or not table_ref.strip():
         raise ConfigurationError("Delta table reference must not be blank")
 
+    # By the table's name, never by a path: asked by path, Delta 3.3.3 and
+    # 4.4.1 alike hand back the table's snapshot and say nothing -- for a
+    # feed never enabled, for a version recorded before the feed, for a
+    # window past the table's last (measured, SPEC-027, G3). It is the
+    # filter below on the change column, after a name, that makes Delta speak.
     reader = spark.read.option("readChangeFeed", "true").option(
         "startingVersion", str(starting_version)
     )

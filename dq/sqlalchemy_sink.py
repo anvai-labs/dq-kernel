@@ -150,13 +150,16 @@ def _pyarrow():
 
 
 def _spelled_like_frame_rows(value):
-    """Spell a value read through Arrow as a frame's own rows spell it.
+    """Spell a value as a Spark 3.5 frame's own rows spell it.
 
     Arrow hands a timestamp back with the time zone it was read in, and
     binary data as ``bytes``. A Spark frame's own rows give the wall time
-    without a zone, and a ``bytearray``. A stored payload must not depend on
-    whether pyarrow happened to be installed, so Arrow's spelling is brought
-    to the frame's.
+    without a zone, and binary data as a ``bytearray`` -- on Spark 3.5; on
+    Spark 4, as ``bytes`` again (SPEC-027, G3; measured). A stored payload
+    must not depend on whether pyarrow happened to be installed, nor on
+    which Spark read the frame, so every reading is brought to the 3.5
+    frame's: binary data as a ``bytearray``, which ``to_strict_json`` spells
+    in its string form, where ``bytes`` it would read as text.
     """
     if isinstance(value, dict):
         return {name: _spelled_like_frame_rows(item) for name, item in value.items()}
@@ -565,9 +568,9 @@ class SqlAlchemyOutcomeSink(OutcomeSink):
         """Return the artifact's rows as dictionaries, through Arrow if it can.
 
         Without pyarrow, or for a frame Arrow cannot read, the rows are the
-        frame's own, as before; either way they are spelled the same. An
-        empty artifact is an empty list and writes nothing. How a frame is
-        read is known in one place, ``dq.arrow_adapter.table_of``, which
+        frame's own; either way, on either Spark, they are spelled the same.
+        An empty artifact is an empty list and writes nothing. How a frame
+        is read is known in one place, ``dq.arrow_adapter.table_of``, which
         every Arrow reader shares.
         """
         if self._arrow is not None:
@@ -576,7 +579,9 @@ class SqlAlchemyOutcomeSink(OutcomeSink):
             table = table_of(df)
             if table is not None:
                 return _spelled_like_frame_rows(table.to_pylist())
-        return [row.asDict(recursive=True) for row in df.collect()]
+        return _spelled_like_frame_rows(
+            [row.asDict(recursive=True) for row in df.collect()]
+        )
 
     def _insert(self, connection, metric_type: str, run_key: int, rows):
         if not rows:

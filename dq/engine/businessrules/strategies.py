@@ -16,6 +16,7 @@ from typing import List, Tuple
 
 import pyspark.sql.functions as F
 from pyspark.sql import DataFrame
+from pyspark.sql.types import NumericType
 from pyspark.sql.window import Window
 
 from dq.exceptions import ConfigurationError
@@ -440,10 +441,25 @@ class NoNegativeValuesStrategy:
         if ignore_columns and len(ignore_columns) > 0:
             for col in ignore_columns:
                 dataframe = dataframe.drop(col)
-        columns_to_check = dataframe.columns
+        # A column is compared with zero only where it can hold a number.
+        # Compared as it stood, every column was cast: a string is null
+        # on Spark 3.5 and raises on Spark 4, where ANSI is the default, and
+        # a boolean or a date raises on both (SPEC-027, G3).
+        numeric = {
+            field.name
+            for field in dataframe.schema.fields
+            if isinstance(field.dataType, NumericType)
+        }
         negative_counts = (
             dataframe.select(
-                [(F.sum((F.col(c) < 0).cast("int"))).alias(c) for c in columns_to_check]
+                [
+                    (
+                        F.sum((F.col(c) < 0).cast("int")).alias(c)
+                        if c in numeric
+                        else F.lit(None).cast("int").alias(c)
+                    )
+                    for c in dataframe.columns
+                ]
             )
             .collect()[0]
             .asDict()

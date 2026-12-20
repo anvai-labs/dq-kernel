@@ -34,6 +34,7 @@ count the records, take one of them, or ask that there are none.
 """
 
 import ast
+import json
 import os
 import subprocess
 import sys
@@ -158,10 +159,11 @@ def test_the_test_after_it_finds_the_logger_as_it_was():
 """
 
 
-def run_in_a_process_of_their_own(where, conftest):
-    """Run pytest over ``where``, whose ``conftest.py`` says ``conftest``."""
+def run_in_a_process_of_their_own(where, conftest, tests, name):
+    """Run pytest over ``where``, whose ``conftest.py`` says ``conftest`` and
+    whose file ``name`` says ``tests``."""
     (where / "conftest.py").write_text(conftest, encoding="utf-8")
-    (where / "test_verbose.py").write_text(A_COMMAND_RUN_WITH_VERBOSE, encoding="utf-8")
+    (where / name).write_text(tests, encoding="utf-8")
     environment = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     environment.pop("PYTEST_ADDOPTS", None)  # only what is given here applies
     return subprocess.run(
@@ -191,18 +193,112 @@ def run_in_a_process_of_their_own(where, conftest):
 def test_what_a_command_sets_with_verbose_stays_in_that_test(tmp_path):
     """The repository's conftest hands each test the root logger as it found it."""
     result = run_in_a_process_of_their_own(
-        tmp_path, CONFTEST.read_text(encoding="utf-8")
+        tmp_path,
+        CONFTEST.read_text(encoding="utf-8"),
+        A_COMMAND_RUN_WITH_VERBOSE,
+        "test_verbose.py",
     )
     assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_without_that_guard_the_test_after_a_verbose_one_pays_for_it(tmp_path):
     """The control: with no conftest to restore it, the level stays DEBUG."""
-    result = run_in_a_process_of_their_own(tmp_path, "")
+    result = run_in_a_process_of_their_own(
+        tmp_path, "", A_COMMAND_RUN_WITH_VERBOSE, "test_verbose.py"
+    )
     output = result.stdout + result.stderr
     assert result.returncode == 1, output
     assert "1 failed, 1 passed" in output
     assert "assert logging.getLogger().level == BEFORE" in output
+
+
+# ------------------------------------- PySpark's logger and pytest's capture
+
+#: Two tests, run in a process of their own. The first makes a logger as
+#: PySpark 4 does when it converts an error of the JVM's: of a class whose
+#: ``addHandler`` sets its own JSON formatter on the handler, and made not
+#: to propagate. Where PySpark 4 is installed its own is used; where it is
+#: not, a stand-in of its kind, in a module of its name. pytest attaches
+#: its capture to every logger that does not propagate -- and the one after
+#: reads the log. (SPEC-027, G3: on Spark 4 a failing Spark test made every
+#: test after it read ``caplog.text`` as JSON.)
+A_SPARK_ERROR_S_LOGGER = """
+import json
+import logging
+
+try:
+    from pyspark.logger.logger import PySparkLogger
+except ImportError:
+    import sys
+    import types
+
+    class JSON(logging.Formatter):
+        # Written as the real one writes it: with the quotes escaped, so that
+        # a phrase looked for in its plain spelling is no longer there.
+        def format(self, record):
+            return json.dumps({"msg": record.getMessage()})
+
+    class PySparkLogger(logging.Logger):
+        @staticmethod
+        def getLogger(name):
+            logging.setLoggerClass(PySparkLogger)
+            try:
+                return logging.getLogger(name)
+            finally:
+                logging.setLoggerClass(logging.Logger)
+
+        def addHandler(self, handler):
+            handler.setFormatter(JSON())
+            super().addHandler(handler)
+
+    PySparkLogger.__module__ = "pyspark.logger.logger"
+    module = types.ModuleType("pyspark.logger.logger")
+    module.PySparkLogger = PySparkLogger
+    sys.modules["pyspark.logger.logger"] = module
+
+logger = PySparkLogger.getLogger("DataFrameQueryContextLogger")
+logger.propagate = False
+logger.error("an error of the JVM's, with its query context")
+
+
+def test_a_spark_error_is_logged_through_a_logger_of_pyspark_s_own():
+    pass
+
+
+def test_the_test_after_it_reads_the_log_in_pytest_s_own_format(caplog):
+    with caplog.at_level(logging.ERROR):
+        logging.getLogger("dq.runner").error('does not name adapter = "arrow"')
+    assert 'does not name adapter = "arrow"' in caplog.text
+"""
+
+
+def test_the_log_pytest_captures_keeps_pytest_s_format_after_a_spark_error(tmp_path):
+    """The repository's conftest stands between PySpark's logger and pytest's
+    capture at each phase of a test: the capture carries pytest's formatter,
+    and a logger PySpark made not to propagate is left to propagate, so
+    pytest attaches to none of them."""
+    result = run_in_a_process_of_their_own(
+        tmp_path,
+        CONFTEST.read_text(encoding="utf-8"),
+        A_SPARK_ERROR_S_LOGGER,
+        "test_pyspark_s_logger.py",
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_without_that_guard_the_test_after_a_spark_error_reads_json(tmp_path):
+    """The control: with no conftest to stand between them, the test after
+    reads its log as JSON, and the phrase it looks for is there only with
+    its quotes escaped."""
+    result = run_in_a_process_of_their_own(
+        tmp_path, "", A_SPARK_ERROR_S_LOGGER, "test_pyspark_s_logger.py"
+    )
+    output = result.stdout + result.stderr
+    assert result.returncode == 1, output
+    assert "1 failed, 1 passed" in output
+    # PySpark's own formatter names the record's fields; the stand-in only
+    # the message. What they do alike is escape the quotes.
+    assert 'does not name adapter = \\"arrow\\"' in output, output
 
 
 # ------------------------------------------- a claim that nothing was logged

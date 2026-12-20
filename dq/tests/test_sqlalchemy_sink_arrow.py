@@ -108,6 +108,28 @@ def test_an_arrow_value_is_spelled_as_a_frame_s_own_rows_spell_it():
     }
 
 
+def test_binary_data_is_spelled_one_way_whatever_read_the_frame():
+    """Arrow gives binary data as ``bytes``; so does a Spark 4 frame's own
+    row, where a Spark 3.5 frame's gives a ``bytearray`` -- and the kernel
+    read the two differently, ``bytes`` as text. Every reading is brought to
+    the 3.5 frame's: binary data as a ``bytearray``, in the kernel's string
+    form (SPEC-027, G3)."""
+    row = {
+        "blob": b"\x01\x02",
+        "kept": bytearray(b"\x03"),
+        "at": datetime(2026, 11, 25, 10, tzinfo=timezone.utc),
+        "nested": {"blob": b"\x04", "list": [b"\x05", "text"]},
+        "count": 0,
+    }
+    assert _spelled_like_frame_rows(row) == {
+        "blob": bytearray(b"\x01\x02"),
+        "kept": bytearray(b"\x03"),
+        "at": datetime(2026, 11, 25, 10),
+        "nested": {"blob": bytearray(b"\x04"), "list": [bytearray(b"\x05"), "text"]},
+        "count": 0,
+    }
+
+
 def test_a_frame_arrow_cannot_read_falls_back_to_its_own_rows(engine):
     pytest.importorskip("pyarrow")
     SqlAlchemyOutcomeSink(engine, dataset="bars", arrow=True).save(
