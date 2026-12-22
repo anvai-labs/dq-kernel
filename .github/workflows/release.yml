@@ -279,7 +279,7 @@ jobs:
       - name: Attach every file of the release
         # The wheel, the sdist and the SBOM; a signature for each; the
         # provenance bundle. The notes carry the commands that verify them.
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           files: |
             dist/*
